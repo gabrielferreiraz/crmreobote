@@ -28,6 +28,8 @@ import { brazilDateStringToUTC, brazilDateKey } from "@/lib/timezone";
  */
 
 export const LISTA_50_STAGE_NAME = "Black November";
+/** Como a etapa acima aparece no Pipeline enquanto a campanha está desligada. */
+const LISTA_50_STAGE_OFF_LABEL = "Leads Reobote";
 export const LISTA_50_DEAL_SOURCE = "Lista dos 50";
 const DEFAULT_WEEKLY_GOAL = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -111,6 +113,16 @@ export function lista50WeekRange(startsOn: Date, weekNumber: number): { start: D
 export function lista50IsLive(config: Pick<Lista50Config, "enabled" | "startsOn">, now: Date = new Date()): boolean {
   if (!config.enabled || !config.startsOn) return false;
   return brazilDateKey(now) >= dateKey(config.startsOn);
+}
+
+/**
+ * Nome de uma etapa na tela do Pipeline. Só troca a exibição: o nome gravado no
+ * banco continua "Black November", que é por onde a campanha a reencontra ao
+ * ser religada (ver enableLista50Campaign).
+ */
+export function lista50StageDisplayName(stageName: string, campaignEnabled: boolean): string {
+  const isCampaignStage = stageName.trim().toLowerCase() === LISTA_50_STAGE_NAME.toLowerCase();
+  return isCampaignStage && !campaignEnabled ? LISTA_50_STAGE_OFF_LABEL : stageName;
 }
 
 /**

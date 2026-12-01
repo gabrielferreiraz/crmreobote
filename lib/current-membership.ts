@@ -17,6 +17,8 @@ export type CurrentMembership = {
   canManageCommissions: boolean;
   /** Módulo de Comissões ligado (Organization.commissionStartDate preenchido) — decide se o menu mostra "Comissões" pra quem não cuida delas. */
   commissionsActive: boolean;
+  /** Campanha "Lista dos 50" ligada em Configurações — decide se o botão aparece no cabeçalho. */
+  lista50Enabled: boolean;
   academyOnboardingStatus: $Enums.AcademyOnboardingStatus;
   academyShortcutHintSeenAt: Date | null;
   photoKey: string | null;
@@ -65,7 +67,7 @@ export const getCurrentMembership = cache(async (): Promise<CurrentMembership | 
         area: true,
         canManageProcesses: true,
         canManageCommissions: true,
-        organization: { select: { commissionStartDate: true } },
+        organization: { select: { commissionStartDate: true, lista50Configs: { select: { enabled: true }, take: 1 } } },
         academyOnboardingStatus: true,
         academyShortcutHintSeenAt: true,
         user: {
@@ -92,6 +94,7 @@ export const getCurrentMembership = cache(async (): Promise<CurrentMembership | 
     // Área Financeiro cuida das comissões sem precisar da marca à parte.
     canManageCommissions: membership.canManageCommissions || membership.area === "FINANCEIRO",
     commissionsActive: membership.organization.commissionStartDate != null,
+    lista50Enabled: membership.organization.lista50Configs[0]?.enabled ?? false,
     academyOnboardingStatus: membership.academyOnboardingStatus,
     academyShortcutHintSeenAt: membership.academyShortcutHintSeenAt,
     photoKey: membership.user.image,

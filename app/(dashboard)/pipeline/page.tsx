@@ -5,6 +5,8 @@ import { dealScopeWhere } from "@/lib/deals/split";
 import { getSharedScope } from "@/lib/share-groups";
 import { fetchDealsList, aggregateDealValues, countDealsByStage, countDealsWithTaskByStage } from "@/lib/deals/list-query";
 import { runWithTenant } from "@/lib/tenant-context";
+import { getCurrentMembership } from "@/lib/current-membership";
+import { lista50StageDisplayName } from "@/lib/lista-50";
 import { PIPELINE_LAST_ID_COOKIE, PIPELINE_LAST_VIEW_COOKIE } from "@/lib/pipeline-last-selected";
 import { PipelineView } from "./pipeline-view";
 import type { Deal } from "./kanban-board";
@@ -46,12 +48,13 @@ export default async function PipelinePage({
     // 5 consultas ao banco e reduz o tempo de carregamento da página drasticamente.
     const [
       scope,
-      pipelines,
+      pipelinesRaw,
       allMembersRaw,
       lossReasons,
       creditTypes,
       leadSources,
       jobTitles,
+      membership,
     ] = await Promise.all([
       getSharedScope(organizationId, userId, session!.user.role, "shareDeals"),
       prisma.pipeline.findMany({
@@ -80,7 +83,17 @@ export default async function PipelinePage({
       // com o que estiver carregado na tela, igual contacts-table.tsx já faz.
       prisma.leadSource.findMany({ where: { organizationId }, orderBy: { order: "asc" } }),
       prisma.jobTitle.findMany({ where: { organizationId }, orderBy: { order: "asc" } }),
+      // Já consultado pelo layout nesta requisição (cache), não repete a ida ao banco.
+      getCurrentMembership(),
     ]);
+
+    // Com a Lista dos 50 desligada, a etapa da campanha aparece com outro nome
+    // (e, por consequência, sem o visual Black no Kanban).
+    const lista50Enabled = membership?.lista50Enabled ?? false;
+    const pipelines = pipelinesRaw.map((p) => ({
+      ...p,
+      stages: p.stages.map((s) => ({ ...s, name: lista50StageDisplayName(s.name, lista50Enabled) })),
+    }));
 
     const activePipeline =
       pipelines.find((p) => p.id === pipelineIdParam) ??

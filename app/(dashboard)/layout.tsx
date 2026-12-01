@@ -162,7 +162,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </Link>
 
         <AdaptiveHeaderRow
-          nav={<TopNavLinks area={membership.area} isAdministrativo={isAdministrativo} showCommissions={commissionsInTopNav} showSheets={showSheets} showRegistrations={showRegistrations} />}
+          nav={<TopNavLinks area={membership.area} isAdministrativo={isAdministrativo} showCommissions={commissionsInTopNav} showSheets={showSheets} showRegistrations={showRegistrations} showLista50={membership.lista50Enabled} />}
           fullActions={
             <>
               <CommandPalette />

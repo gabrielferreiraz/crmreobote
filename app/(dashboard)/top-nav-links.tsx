@@ -59,12 +59,15 @@ export function TopNavLinks({
   showCommissions = false,
   showSheets = false,
   showRegistrations = false,
+  showLista50 = false,
 }: {
   area?: string;
   isAdministrativo: boolean;
   showCommissions?: boolean;
   showSheets?: boolean;
   showRegistrations?: boolean;
+  /** Campanha ligada em Configurações → Lista dos 50. */
+  showLista50?: boolean;
 }) {
   const pathname = usePathname();
   const items: (typeof NAV_ITEMS)[number][] = NAV_ITEMS.filter(
@@ -148,7 +151,7 @@ export function TopNavLinks({
           Fora do NAV_ITEMS porque tem visual próprio (fita de alerta), não
           o estilo dos links normais da fileira. */}
       {/* Lista dos 50 é ferramenta de quem vende; o Administrativo não entrega lista. */}
-      {!isAdministrativo && <Lista50Button />}
+      {showLista50 && !isAdministrativo && <Lista50Button />}
       {items.map((item) => {
         const isActive =
           item.href === "/"
