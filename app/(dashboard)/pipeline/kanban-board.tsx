@@ -1343,7 +1343,12 @@ export function KanbanBoard({
         <DragOverlay>
           {activeDeal ? (
             <div className="relative">
-              <DealCard deal={activeDeal} overlay blackNovember={isBlackNovemberStageName(activeDeal.stage.name)} />
+              <DealCard
+                deal={activeDeal}
+                overlay
+                // Nome vindo de `stages` (o exibido), não o do banco em `activeDeal.stage`.
+                blackNovember={isBlackNovemberStageName(stages.find((s) => s.id === activeDeal.stageId)?.name ?? "")}
+              />
               {/* Arrastando um cartão marcado: diz QUANTOS vão junto. Sem
                   isso, arrastar 19 negócios parece arrastar 1 — e a pessoa
                   só descobre o que aconteceu depois de soltar. */}

@@ -1062,7 +1062,7 @@ export function DealsList({
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: deal.stage.color ?? "#999" }} />
-                    {deal.stage.name}
+                    {stages.find((s) => s.id === deal.stageId)?.name ?? deal.stage.name}
                   </span>
                   {/* "Em andamento" some — é o status do filtro padrão desta
                       lista (OPEN), já óbvio pela própria etapa mostrada ao
@@ -1247,7 +1247,7 @@ export function DealsList({
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-400">
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: deal.stage.color ?? "#999" }} />
-                        {deal.stage.name}
+                        {stages.find((s) => s.id === deal.stageId)?.name ?? deal.stage.name}
                       </span>
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-neutral-500 dark:text-neutral-400">
