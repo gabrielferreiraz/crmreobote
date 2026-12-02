@@ -13,7 +13,7 @@ type Screen = "podium" | "ranking";
 
 /**
  * TV rotativa: alterna o painel com o pódio (2 min) e o Ranking do mês completo
- * (3 min). Só quem está logado como Dono/Gerente chega aqui (ver page.tsx).
+ * (3 min). Abre por código, sem login (ver [code]/page.tsx).
  *
  * As duas telas ficam sempre montadas e só uma aparece (`hidden` na outra): se
  * fossem desmontadas a cada troca, cada uma voltaria aos dados do carregamento
@@ -27,8 +27,8 @@ export function TvRotativoView({
 }: {
   initialMetrics: Awaited<ReturnType<typeof getTvMetrics>>;
   initialRanking: Awaited<ReturnType<typeof getTvRanking>>;
-  /** Link público (/tv-rotativo/CÓDIGO): código do Ranking. Ausente = versão de quem está logado. */
-  rankingCode?: string;
+  /** Código do Ranking, o mesmo do link /tv-rotativo/CÓDIGO. */
+  rankingCode: string;
 }) {
   const [screen, setScreen] = useState<Screen>("podium");
 

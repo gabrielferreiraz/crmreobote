@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import { getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
 import { requireSession } from "@/lib/require-session";
 import { requireTvLink } from "@/lib/require-tv-link";
-import { requireRole } from "@/lib/require-role";
 
 /**
  * Antes recebia `organizationId` direto do cliente (ver tv-view.tsx, que
@@ -60,21 +59,6 @@ export async function fetchTvRanking(publicCode: string) {
   const { ok, organizationId } = await requireTvLink(publicCode, ip, "RANKING");
   if (!ok || !organizationId) throw new Error("Código inválido ou revogado");
   return await getTvRanking(organizationId);
-}
-
-/**
- * Ranking do mês pra TV ROTATIVA (app/tv-rotativo), aberta por quem está
- * LOGADO no CRM — alterna o pódio com a lista completa. Diferente de
- * fetchTvRanking (só por código), aqui a credencial é a sessão, e só Dono e
- * Gerente passam: o mesmo nível de quem pode gerar o código do Ranking
- * (ver app/api/tv-display-link/route.ts). Um consultor logado não consegue
- * buscar a lista completa por aqui. O que fica fora de risco: a TV que cliente
- * enxerga (/t/CÓDIGO) segue só com o pódio e não usa esta action.
- */
-export async function fetchTvRankingLoggedIn() {
-  const access = await requireRole(["OWNER", "MANAGER"]);
-  if (!access.ok || !access.organizationId) throw new Error("Sem permissão");
-  return await getTvRanking(access.organizationId);
 }
 
 /**
