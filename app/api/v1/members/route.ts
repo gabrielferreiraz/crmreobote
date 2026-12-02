@@ -57,6 +57,9 @@ export async function GET(req: Request) {
         role: m.role,
         area: m.area,
         active: m.active,
+        // Liga/desliga por pessoa, SÓ pro Painel Nichos (ver schema.prisma e
+        // lib/api/painel-redistribution.ts) — nunca muda nada aqui no CRM.
+        panelNichosSupervisorAccess: m.panelNichosSupervisorAccess,
         teamId: m.teamId,
         team: m.team ? { id: m.team.id, name: m.team.name, leaderId: m.team.leaderId } : null,
         teamsLed: teamsLedByUserId.get(m.user.id) ?? [],

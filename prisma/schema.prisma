@@ -1145,6 +1145,15 @@ model OrganizationUser {
   // sempre pode, mesmo com isto false (ver lib/commissions/access.ts). Quem
   // não tem só enxerga a própria comissão, nunca a de outra pessoa.
   canManageCommissions  Boolean   @default(false)
+  // Liga/desliga, por pessoa: trata este MEMBER como se fosse SUPERVISOR da
+  // PRÓPRIA equipe, mas só dentro do Painel Nichos (app separado, ver
+  // docs/painel-nichos-redistribution.md) — nunca dentro deste CRM. Pensado
+  // pra quem está em treinamento para supervisor e já precisa liberar leads
+  // para os colegas de equipe por lá. Não muda `role` nem nada aqui dentro;
+  // ver GET /api/v1/members (expõe este campo pro Painel) e
+  // lib/api/painel-redistribution.ts (aceita o ator e usa o próprio teamId
+  // dele como escopo, já que ele não lidera equipe nenhuma de verdade).
+  panelNichosSupervisorAccess Boolean @default(false)
   // Determina QUAL experiência a pessoa vê (início, menu, relatórios) —
   // eixo separado do `role` (que continua controlando o que ela pode FAZER
   // dentro de Vendas). ADMINISTRATIVO também dá acesso administrativo

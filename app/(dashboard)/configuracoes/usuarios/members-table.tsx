@@ -22,6 +22,8 @@ type Member = {
   role: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
   active: boolean;
   canManageProcesses: boolean;
+  /** Liga/desliga acesso de supervisor só no Painel Nichos (app separado), sem mudar nada aqui — ver schema.prisma. */
+  panelNichosSupervisorAccess: boolean;
   area: AreaValue;
   /** "Conta na meta" — se as vendas ganhas desta pessoa entram na meta mensal
    * e nos números da TV (ver comentário completo em prisma/schema.prisma,
@@ -68,7 +70,7 @@ const ROLE_LABELS: Record<Member["role"], string> = {
 // um botão "Editar" com texto + 4 ícones (~260px), o conteúdo estourava pra
 // esquerda e cobria a coluna vizinha. Hoje o "Editar" é só ícone no desktop
 // (ver a linha abaixo) e a coluna tem 160px.
-const GRID_COLS = "lg:grid-cols-[minmax(0,1fr)_110px_90px_110px_130px_90px_150px_160px]";
+const GRID_COLS = "lg:grid-cols-[minmax(0,1fr)_110px_90px_110px_130px_90px_130px_150px_160px]";
 
 // Espelha ONLINE_THRESHOLD_MS de lib/user-activity.ts — não importa direto
 // de lá porque esse módulo puxa o client do Prisma, que não pode entrar no
@@ -303,6 +305,15 @@ export function MembersTable({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ canManageProcesses }),
+    });
+    if (res.ok) router.refresh();
+  }
+
+  async function setPanelNichosSupervisorAccess(userId: string, panelNichosSupervisorAccess: boolean) {
+    const res = await fetch(`/api/org/members/${userId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ panelNichosSupervisorAccess }),
     });
     if (res.ok) router.refresh();
   }
@@ -572,6 +583,7 @@ export function MembersTable({
               <FilterOption label="Com acesso" selected={filters.processes === "YES"} onClick={() => updateFilter("processes", "YES")} />
               <FilterOption label="Sem acesso" selected={filters.processes === "NO"} onClick={() => updateFilter("processes", "NO")} />
             </FilterHeader>
+            <span title="Treinamento para supervisor: libera leads da própria equipe no Painel Nichos, sem mudar nada aqui no CRM">Painel Nichos</span>
             <FilterHeader label="Meta e ranking" filterKey="ranking" active={filters.ranking !== "ALL"} openFilter={openFilter} onToggle={setOpenFilter}>
               <FilterOption label="Todos" selected={filters.ranking === "ALL"} onClick={() => updateFilter("ranking", "ALL")} />
               <FilterOption label="Alguma opção ativa" selected={filters.ranking === "ACTIVE"} onClick={() => updateFilter("ranking", "ACTIVE")} />
@@ -734,6 +746,27 @@ export function MembersTable({
                   </label>
                 ) : (
                   <span className="text-xs text-neutral-400 dark:text-neutral-500">{m.canManageProcesses ? "Sim" : "—"}</span>
+                )}
+              </div>
+
+              <div className="min-w-0">
+                {m.role !== "MEMBER" ? (
+                  <span className="text-xs text-neutral-400 dark:text-neutral-500" title="Já tem acesso de supervisor no Painel Nichos pelo próprio papel">—</span>
+                ) : isOwner ? (
+                  <label
+                    className="flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400"
+                    title="Treinamento para supervisor: libera leads da própria equipe no Painel Nichos, sem mudar nada aqui no CRM"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={m.panelNichosSupervisorAccess}
+                      onChange={(e) => setPanelNichosSupervisorAccess(m.user.id, e.target.checked)}
+                      className="h-3.5 w-3.5 shrink-0 rounded border-neutral-300 dark:border-neutral-700"
+                    />
+                    {m.panelNichosSupervisorAccess ? "Sim" : "Não"}
+                  </label>
+                ) : (
+                  <span className="text-xs text-neutral-400 dark:text-neutral-500">{m.panelNichosSupervisorAccess ? "Sim" : "—"}</span>
                 )}
               </div>
 

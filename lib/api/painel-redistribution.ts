@@ -140,20 +140,34 @@ export async function redistributeExistingDeal(tx: Prisma.TransactionClient, org
     where: { organizationId, userId: input.actorId, active: true },
     include: { user: { select: { name: true } } },
   });
-  if (!actor || !["OWNER", "MANAGER", "SUPERVISOR"].includes(actor.role)) fail("ACTOR_NOT_AUTHORIZED", "O solicitante não tem permissão ativa para redistribuir negócios.", 403);
+  // `panelNichosSupervisorAccess` trata um MEMBER comum como SUPERVISOR só
+  // aqui (Painel Nichos) — ver comentário no schema.prisma. Não lidera equipe
+  // nenhuma de verdade, então o escopo dele abaixo usa o próprio teamId, não
+  // Team.leaderId.
+  const actsAsTrainingSupervisor = actor?.role === "MEMBER" && actor.panelNichosSupervisorAccess;
+  if (!actor || !(["OWNER", "MANAGER", "SUPERVISOR"].includes(actor.role) || actsAsTrainingSupervisor)) {
+    fail("ACTOR_NOT_AUTHORIZED", "O solicitante não tem permissão ativa para redistribuir negócios.", 403);
+  }
   const target = await tx.organizationUser.findFirst({ where: { organizationId, userId: input.ownerId, active: true, role: "MEMBER", area: "VENDAS" } });
   if (!target) fail("OWNER_NOT_ACTIVE", "O consultor de destino não é um membro ativo de vendas desta organização.", 400);
 
   // O consultor de destino precisa estar na equipe de quem pede. Os leads, não: quem decide se um lead está livre é a regra de elegibilidade.
   if (actor.role !== "OWNER") {
     const scopeIds = new Set([input.actorId]);
-    const teams = await tx.team.findMany({
-      where: { organizationId, ...(actor.role === "MANAGER" ? { managerId: input.actorId } : { leaderId: input.actorId }) },
-      include: { members: { select: { userId: true } } },
-    });
-    for (const team of teams) {
-      for (const member of team.members) scopeIds.add(member.userId);
-      if (team.leaderId) scopeIds.add(team.leaderId);
+    if (actsAsTrainingSupervisor) {
+      if (actor.teamId) {
+        const teammates = await tx.organizationUser.findMany({ where: { organizationId, teamId: actor.teamId, active: true }, select: { userId: true } });
+        for (const teammate of teammates) scopeIds.add(teammate.userId);
+      }
+    } else {
+      const teams = await tx.team.findMany({
+        where: { organizationId, ...(actor.role === "MANAGER" ? { managerId: input.actorId } : { leaderId: input.actorId }) },
+        include: { members: { select: { userId: true } } },
+      });
+      for (const team of teams) {
+        for (const member of team.members) scopeIds.add(member.userId);
+        if (team.leaderId) scopeIds.add(team.leaderId);
+      }
     }
     if (!scopeIds.has(input.ownerId)) fail("OWNER_OUTSIDE_TEAM", "O consultor de destino não pertence à equipe do solicitante.", 403);
   }

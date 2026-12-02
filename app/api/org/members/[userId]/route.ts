@@ -30,12 +30,14 @@ export async function PATCH(
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
-  const { role, teamId, active, name, canManageProcesses, area, birthDate, email, countsTowardGoal, showInPodium, showInMonthRanking, academyOnboardingAction } = body as {
+  const { role, teamId, active, name, canManageProcesses, panelNichosSupervisorAccess, area, birthDate, email, countsTowardGoal, showInPodium, showInMonthRanking, academyOnboardingAction } = body as {
     role?: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
     teamId?: string | null;
     active?: boolean;
     name?: string;
     canManageProcesses?: boolean;
+    /** Liga/desliga acesso de supervisor só no Painel Nichos (ver schema.prisma). */
+    panelNichosSupervisorAccess?: boolean;
     area?: AreaValue;
     /** "YYYY-MM-DD" (dia civil puro, ver User.birthDate no schema) ou null pra limpar. */
     birthDate?: string | null;
@@ -69,7 +71,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Data de nascimento inválida" }, { status: 400 });
   }
 
-  for (const flag of [active, canManageProcesses, countsTowardGoal, showInPodium, showInMonthRanking]) {
+  for (const flag of [active, canManageProcesses, panelNichosSupervisorAccess, countsTowardGoal, showInPodium, showInMonthRanking]) {
     if (flag !== undefined && typeof flag !== "boolean") {
       return NextResponse.json({ error: "Opção inválida" }, { status: 400 });
     }
@@ -88,6 +90,7 @@ export async function PATCH(
     active === undefined &&
     name === undefined &&
     canManageProcesses === undefined &&
+    panelNichosSupervisorAccess === undefined &&
     area === undefined &&
     birthDate === undefined &&
     email === undefined &&
@@ -235,6 +238,7 @@ export async function PATCH(
           teamId,
           active,
           canManageProcesses,
+          panelNichosSupervisorAccess,
           area,
           countsTowardGoal,
           showInPodium: showInPodium ?? (leavesSales ? false : undefined),
@@ -330,6 +334,7 @@ export async function PATCH(
       }
       const permissionSpecs = {
         canManageProcesses: { label: "Acesso total aos Processos" },
+        panelNichosSupervisorAccess: { label: "Acesso de supervisor no Painel Nichos" },
         countsTowardGoal: { label: "Conta na meta" },
         showInPodium: { label: "Aparece no pódio da TV" },
         showInMonthRanking: { label: "Aparece no ranking do mês" },

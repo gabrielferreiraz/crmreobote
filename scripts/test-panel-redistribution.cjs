@@ -36,13 +36,16 @@ function fixture(options = {}) {
     audits: [], activities: [], writes: [],
   };
   const active = new Set(options.active || []);
-  const actor = { role: options.role || 'OWNER', active: true, user: { name: 'Solicitante' } };
+  const actor = { role: options.role || 'OWNER', active: true, teamId: options.actorTeamId, panelNichosSupervisorAccess: options.panelNichosSupervisorAccess === true, user: { name: 'Solicitante' } };
   const matchContact = (row, where) => row.organizationId === where.organizationId && where.OR.some(condition => Object.entries(condition).some(([key, filter]) => filter.in.includes(row[key])));
   const tx = {
     $queryRaw: async () => [],
     organizationUser: {
       findFirst: async ({ where }) => where.userId === 'actor' ? (options.noActor ? null : actor) : where.userId === 'target' && !options.noTarget ? { active: true, role: 'MEMBER', area: 'VENDAS' } : null,
-      findMany: async ({ where }) => where.userId.in.filter(id => active.has(id)).map(userId => ({ userId })),
+      // Escopo normal (supervisor/gerente de verdade): where.userId.in. Treinamento
+      // para supervisor (panelNichosSupervisorAccess): where.teamId, sem leaderId.
+      findMany: async ({ where }) => where.userId ? where.userId.in.filter(id => active.has(id)).map(userId => ({ userId }))
+        : (options.teammates || []).map(userId => ({ userId })),
     },
     team: { findMany: async () => [{ leaderId: 'actor', members: options.noTeam ? [] : [{ userId: 'target' }] }] },
     pipelineStage: { findFirst: async () => options.noStage ? null : { id: 'destination', requiredFields: options.required || [] } },
@@ -258,6 +261,16 @@ for (const options of [{ noActor: true }, { noTarget: true }, { role: 'SUPERVISO
     const f = fixture(options); await assert.rejects(f.run()); assert.deepEqual(f.state.writes, []);
   });
 }
+test('training supervisor (panelNichosSupervisorAccess) reaches a teammate', async () => {
+  const f = fixture({ role: 'MEMBER', panelNichosSupervisorAccess: true, actorTeamId: 'team-1', teammates: ['target'] });
+  const result = await f.run();
+  assert.equal(result.outcome, 'updated');
+});
+test('training supervisor (panelNichosSupervisorAccess) cannot reach someone outside their own team', async () => {
+  const f = fixture({ role: 'MEMBER', panelNichosSupervisorAccess: true, actorTeamId: 'team-1', teammates: [] });
+  await assert.rejects(f.run(), e => e.code === 'OWNER_OUTSIDE_TEAM');
+  assert.deepEqual(f.state.writes, []);
+});
 test('audit failure aborts the transaction together with both updates', async () => {
   const f = fixture({ auditFails: true }); await assert.rejects(f.run(), /audit unavailable/);
   assert.equal(f.state.contacts[0].responsavelId, 'old'); assert.equal(f.state.deals[0].ownerId, 'old'); assert.deepEqual(f.state.activities, []);
