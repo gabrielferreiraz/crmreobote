@@ -133,6 +133,23 @@ export function TvConfigForm({
     }).catch(() => {});
   }
 
+  // Abre a TV rotativa (pódio + ranking geral) pelo link com o código do Ranking.
+  // A aba é aberta ANTES do fetch, no próprio clique, senão o navegador bloqueia o pop-up.
+  const openRotatingTv = async () => {
+    const tab = window.open("", "_blank");
+    try {
+      const res = await fetch("/api/tv-display-link?kind=RANKING");
+      const body = (await res.json()) as { link?: { tokenPrefix: string } | null };
+      if (!res.ok || !body.link) throw new Error("sem código");
+      const url = `/tv-rotativo/${body.link.tokenPrefix}`;
+      if (tab) tab.location.href = url;
+      else window.open(url, "_blank");
+    } catch {
+      tab?.close();
+      setMessage({ tone: "error", title: "Gere o código do Ranking abaixo (Dono ou Gerente) para abrir a TV rotativa." });
+    }
+  };
+
   const handleSave = async () => {
     setBusy(true);
     try {
@@ -167,7 +184,7 @@ export function TvConfigForm({
         </div>
         <button
           type="button"
-          onClick={() => window.open("/tv-rotativo", "_blank")}
+          onClick={openRotatingTv}
           className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
         >
           <ExternalLink className="h-4 w-4" />
