@@ -1,0 +1,187 @@
+import { prisma } from "@/lib/prisma";
+import { getDealScope } from "@/lib/team-scope";
+import { brazilStartOfMonth, getBrazilParts, businessDaysInMonth } from "@/lib/timezone";
+import { computeExpectationFunnel, type ExpectationFunnel } from "@/lib/goals/funnel-calc";
+
+/**
+ * Consultores (role MEMBER) que quem pede PODE definir/ver a meta — usa o
+ * mesmo escopo de "quem gerencia quem" já pronto em getDealScope (Supervisor
+ * = time dele via Team.leaderId; Gerente = times dele + sem-time; Dono =
+ * todo mundo). Filtra pra só MEMBER porque a meta é especificamente do
+ * consultor — Supervisor/Gerente/Dono não recebem meta de funil própria
+ * aqui (diferente de MonthlyGoal, que é um valor só, da organização
+ * inteira).
+ */
+export async function getManagedConsultants(
+  organizationId: string,
+  actorUserId: string,
+  actorRole: string | undefined,
+): Promise<{ id: string; name: string }[]> {
+  const scope = await getDealScope(organizationId, actorUserId, actorRole);
+  const members = await prisma.organizationUser.findMany({
+    where: {
+      organizationId,
+      role: "MEMBER",
+      active: true,
+      ...(scope.type === "owners" ? { userId: { in: scope.ownerIds } } : {}),
+    },
+    include: { user: { select: { id: true, name: true } } },
+    orderBy: { user: { name: "asc" } },
+  });
+  return members.map((m) => ({ id: m.user.id, name: m.user.name }));
+}
+
+/** Confere se `consultantUserId` está dentro do escopo de quem pede — usado antes de qualquer escrita (nunca confia só na tela). */
+export async function isConsultantInScope(
+  organizationId: string,
+  actorUserId: string,
+  actorRole: string | undefined,
+  consultantUserId: string,
+): Promise<boolean> {
+  const consultants = await getManagedConsultants(organizationId, actorUserId, actorRole);
+  return consultants.some((c) => c.id === consultantUserId);
+}
+
+export type RealFunnelCounts = {
+  sales: number;
+  hotDeals: number;
+  visits: number;
+  calls: number;
+};
+
+/**
+ * Funil REAL de um consultor — vendas/visitas/ligações são acumulados do mês
+ * civil corrente; negócios quentes é uma FOTOGRAFIA de agora (quantos
+ * negócios abertos em etapa marcada countsAsHotDeal ele tem neste instante,
+ * não um total do mês — ver comentário em PipelineStage.countsAsHotDeal).
+ *
+ * "Visita produtiva" conta VISIT e VIDEO_CALL com meetingOutcome ATTENDED
+ * (as duas são uma reunião de verdade acontecendo com o cliente). "Ligação
+ * atendida" conta CALL com callOutcome ANSWERED — nunca null (ver
+ * Activity.callOutcome no schema pro porquê de null nunca contar aqui).
+ */
+export async function getRealFunnelCounts(organizationId: string, consultantUserId: string): Promise<RealFunnelCounts> {
+  const monthStart = brazilStartOfMonth();
+
+  const [sales, hotDeals, visits, calls] = await Promise.all([
+    prisma.deal.count({
+      where: { organizationId, ownerId: consultantUserId, status: "WON", closedAt: { gte: monthStart } },
+    }),
+    prisma.deal.count({
+      where: { organizationId, ownerId: consultantUserId, status: "OPEN", stage: { countsAsHotDeal: true } },
+    }),
+    prisma.activity.count({
+      where: {
+        organizationId,
+        userId: consultantUserId,
+        type: { in: ["VISIT", "VIDEO_CALL"] },
+        meetingOutcome: "ATTENDED",
+        createdAt: { gte: monthStart },
+      },
+    }),
+    prisma.activity.count({
+      where: {
+        organizationId,
+        userId: consultantUserId,
+        type: "CALL",
+        callOutcome: "ANSWERED",
+        createdAt: { gte: monthStart },
+      },
+    }),
+  ]);
+
+  return { sales, hotDeals, visits, calls };
+}
+
+export type ConsultantFunnelEntry = {
+  consultant: { id: string; name: string };
+  goal: { targetValue: number; averageTicket: number } | null;
+  expectation: ExpectationFunnel | null;
+  real: RealFunnelCounts;
+  /** Dias úteis do mês corrente — a tela usa isso pra alternar "por mês"/"por dia útil" em QUALQUER etapa (ver ConsultantFunnelDisplay), não só ligações. */
+  businessDays: number;
+};
+
+/** Monta a listagem completa (meta + funil de expectativa + funil real) pra todos os consultores no escopo de quem pede — usado pela aba de Relatórios. */
+export async function listConsultantFunnels(
+  organizationId: string,
+  actorUserId: string,
+  actorRole: string | undefined,
+): Promise<ConsultantFunnelEntry[]> {
+  const consultants = await getManagedConsultants(organizationId, actorUserId, actorRole);
+  if (consultants.length === 0) return [];
+
+  const { year, month } = getBrazilParts(new Date());
+  const businessDays = businessDaysInMonth(year, month + 1);
+
+  const goals = await prisma.consultantFunnelGoal.findMany({
+    where: { organizationId, userId: { in: consultants.map((c) => c.id) }, year, month: month + 1 },
+  });
+  const goalByUserId = new Map(goals.map((g) => [g.userId, g]));
+
+  return Promise.all(
+    consultants.map(async (consultant) => {
+      const goal = goalByUserId.get(consultant.id) ?? null;
+      const real = await getRealFunnelCounts(organizationId, consultant.id);
+      const expectation = goal
+        ? computeExpectationFunnel(Number(goal.targetValue), Number(goal.averageTicket), businessDays)
+        : null;
+      return {
+        consultant,
+        goal: goal ? { targetValue: Number(goal.targetValue), averageTicket: Number(goal.averageTicket) } : null,
+        expectation,
+        real,
+        businessDays,
+      };
+    }),
+  );
+}
+
+/** Mesma meta+funil, mas só do próprio consultor — usado pelo widget do Início. */
+export async function getOwnConsultantFunnel(
+  organizationId: string,
+  userId: string,
+): Promise<{
+  goal: { targetValue: number; averageTicket: number } | null;
+  expectation: ExpectationFunnel | null;
+  real: RealFunnelCounts;
+  businessDays: number;
+}> {
+  const { year, month } = getBrazilParts(new Date());
+  const businessDays = businessDaysInMonth(year, month + 1);
+
+  const [goal, real] = await Promise.all([
+    prisma.consultantFunnelGoal.findUnique({
+      where: { organizationId_userId_year_month: { organizationId, userId, year, month: month + 1 } },
+    }),
+    getRealFunnelCounts(organizationId, userId),
+  ]);
+
+  const expectation = goal ? computeExpectationFunnel(Number(goal.targetValue), Number(goal.averageTicket), businessDays) : null;
+  return {
+    goal: goal ? { targetValue: Number(goal.targetValue), averageTicket: Number(goal.averageTicket) } : null,
+    expectation,
+    real,
+    businessDays,
+  };
+}
+
+/** Upsert em lote (um ou vários consultores de uma vez) — quem chama já confere isConsultantInScope pra CADA userId antes. */
+export async function setConsultantFunnelGoals(
+  organizationId: string,
+  updatedById: string,
+  userIds: string[],
+  targetValue: number,
+  averageTicket: number,
+): Promise<void> {
+  const { year, month } = getBrazilParts(new Date());
+  await prisma.$transaction(
+    userIds.map((userId) =>
+      prisma.consultantFunnelGoal.upsert({
+        where: { organizationId_userId_year_month: { organizationId, userId, year, month: month + 1 } },
+        create: { organizationId, userId, year, month: month + 1, targetValue, averageTicket, updatedById },
+        update: { targetValue, averageTicket, updatedById },
+      }),
+    ),
+  );
+}

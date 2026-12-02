@@ -94,3 +94,36 @@ export const MEETING_OUTCOME_OPTIONS: {
     iconSelectedClass: "text-amber-600 dark:text-amber-400",
   },
 ];
+
+/**
+ * Resultado perguntado na CONCLUSÃO de uma Task CALL (equivalente de
+ * MEETING_OUTCOME_OPTIONS acima, mas pra Ligação) — ver CallOutcome no
+ * schema. Deliberadamente só 2 opções, sem "Remarcou": uma ligação não tem
+ * o conceito de remarcar o mesmo compromisso. Alimenta o Funil de
+ * Expectativa (lib/goals/consultant-funnel.ts).
+ */
+export const CALL_OUTCOME_OPTIONS: {
+  value: "ANSWERED" | "NOT_ANSWERED";
+  label: string;
+  icon: IconComponent;
+  activeClass: string;
+  cardSelectedClass: string;
+  iconSelectedClass: string;
+}[] = [
+  {
+    value: "ANSWERED",
+    label: "Atendeu",
+    icon: CheckCircle2,
+    activeClass: "bg-emerald-600 text-white",
+    cardSelectedClass: "border-emerald-500 bg-emerald-50/80 text-emerald-900 shadow-sm ring-2 ring-emerald-500/20 dark:border-emerald-500/80 dark:bg-emerald-950/40 dark:text-emerald-200",
+    iconSelectedClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    value: "NOT_ANSWERED",
+    label: "Não atendeu",
+    icon: UserX,
+    activeClass: "bg-red-600 text-white",
+    cardSelectedClass: "border-rose-500 bg-rose-50/80 text-rose-900 shadow-sm ring-2 ring-rose-500/20 dark:border-rose-500/80 dark:bg-rose-950/40 dark:text-rose-200",
+    iconSelectedClass: "text-rose-600 dark:text-rose-400",
+  },
+];

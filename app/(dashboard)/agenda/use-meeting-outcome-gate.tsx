@@ -5,8 +5,8 @@ import { MeetingOutcomeDialog, type MeetingOutcomeResult } from "@/components/me
 import type { Task } from "./task-row";
 
 /**
- * Intercepta a conclusão de uma Task VIDEO_CALL/VISIT pra perguntar o
- * resultado antes (ver ActivityMeetingOutcome no schema e
+ * Intercepta a conclusão de uma Task VIDEO_CALL/VISIT/CALL pra perguntar o
+ * resultado antes (ver ActivityMeetingOutcome/CallOutcome no schema e
  * meeting-outcome-dialog.tsx) — reaproveitado nos 2 pontos da Agenda que
  * concluem tarefa: TaskRow.handleToggle (checkbox da lista + botão
  * "Concluir" do TaskDetailModal, que já passa por ali) e o "selectedTask"
@@ -14,7 +14,12 @@ import type { Task } from "./task-row";
  * sem passar pela interceptação de lá — precisava da mesma trava).
  */
 export function useMeetingOutcomeGate(
-  onToggle: (id: string, completed: boolean, meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED", newDueAt?: string) => void,
+  onToggle: (
+    id: string,
+    completed: boolean,
+    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED",
+    newDueAt?: string,
+  ) => void,
 ) {
   const [pending, setPending] = useState<Task | null>(null);
 
@@ -22,7 +27,7 @@ export function useMeetingOutcomeGate(
    * interceptada (dialog aberto) e quem chamou NÃO deve seguir com o toggle
    * normal. Desmarcar (completed→false) nunca passa por aqui. */
   function requestComplete(task: Task): boolean {
-    if (task.type !== "VIDEO_CALL" && task.type !== "VISIT") return false;
+    if (task.type !== "VIDEO_CALL" && task.type !== "VISIT" && task.type !== "CALL") return false;
     setPending(task);
     return true;
   }
@@ -40,7 +45,7 @@ export function useMeetingOutcomeGate(
 
   const dialog = pending ? (
     <MeetingOutcomeDialog
-      taskType={pending.type === "VISIT" ? "VISIT" : "VIDEO_CALL"}
+      taskType={pending.type === "VISIT" ? "VISIT" : pending.type === "CALL" ? "CALL" : "VIDEO_CALL"}
       onResolve={resolve}
       onClose={() => setPending(null)}
     />

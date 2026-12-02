@@ -15,6 +15,7 @@ type Stage = {
   color: string | null;
   order: number;
   requiredFields: string[];
+  countsAsHotDeal: boolean;
   _count: { deals: number };
 };
 

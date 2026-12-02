@@ -1,0 +1,61 @@
+import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/require-role";
+import { runWithTenant } from "@/lib/tenant-context";
+import { readJsonObjectOrError } from "@/lib/read-body";
+import { listConsultantFunnels, isConsultantInScope, setConsultantFunnelGoals } from "@/lib/goals/consultant-funnel";
+
+export const dynamic = "force-dynamic";
+
+/** Lista os consultores no escopo de quem pede, com a meta do mês corrente (se existir) e o funil real. Só Supervisor/Gerente/Dono — ver lib/team-scope.ts pro escopo de cada papel. */
+export async function GET() {
+  const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR"]);
+  if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+
+  return runWithTenant(access.organizationId, async () => {
+    const entries = await listConsultantFunnels(access.organizationId, access.userId, access.role);
+    return NextResponse.json({ entries });
+  });
+}
+
+/**
+ * Define a meta (valor + ticket médio) de um ou vários consultores de uma
+ * vez — `userIds` com mais de um id é o modo "aplicar em lote" pedido pelo
+ * usuário. Cada id é conferido contra o escopo de quem chama ANTES de
+ * gravar (nunca confia só na tela) — um Supervisor não consegue definir
+ * meta de consultor de outro time só trocando o id na requisição.
+ */
+export async function PUT(req: Request) {
+  const body = await readJsonObjectOrError(req);
+  if (body instanceof NextResponse) return body;
+  const { userIds, targetValue, averageTicket } = body as {
+    userIds?: unknown;
+    targetValue?: number;
+    averageTicket?: number;
+  };
+
+  const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR"]);
+  if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+
+  if (!Array.isArray(userIds) || userIds.length === 0 || !userIds.every((id) => typeof id === "string")) {
+    return NextResponse.json({ error: "Selecione ao menos um consultor" }, { status: 400 });
+  }
+  if (typeof targetValue !== "number" || !Number.isFinite(targetValue) || targetValue <= 0) {
+    return NextResponse.json({ error: "Valor total inválido" }, { status: 400 });
+  }
+  if (typeof averageTicket !== "number" || !Number.isFinite(averageTicket) || averageTicket <= 0) {
+    return NextResponse.json({ error: "Ticket médio inválido" }, { status: 400 });
+  }
+
+  return runWithTenant(access.organizationId, async () => {
+    for (const userId of userIds as string[]) {
+      const inScope = await isConsultantInScope(access.organizationId, access.userId, access.role, userId);
+      if (!inScope) {
+        return NextResponse.json({ error: "Um dos consultores selecionados está fora do seu escopo" }, { status: 403 });
+      }
+    }
+
+    await setConsultantFunnelGoals(access.organizationId, access.userId, userIds as string[], targetValue, averageTicket);
+
+    return NextResponse.json({ ok: true });
+  });
+}

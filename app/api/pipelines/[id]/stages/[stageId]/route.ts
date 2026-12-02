@@ -14,7 +14,15 @@ export async function PATCH(
   const { id, stageId } = await params;
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { name, color, requiredFields } = body as { name?: string; color?: string; requiredFields?: unknown };
+  const { name, color, requiredFields, countsAsHotDeal } = body as {
+    name?: string;
+    color?: string;
+    requiredFields?: unknown;
+    countsAsHotDeal?: boolean;
+  };
+  if (countsAsHotDeal !== undefined && typeof countsAsHotDeal !== "boolean") {
+    return NextResponse.json({ error: "countsAsHotDeal inválido" }, { status: 400 });
+  }
 
   const access = await requireRole(["OWNER", "MANAGER"]);
   if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
@@ -31,6 +39,7 @@ export async function PATCH(
         name: name?.trim() || undefined,
         color,
         requiredFields: requiredFields !== undefined ? sanitizeRequiredFields(requiredFields) : undefined,
+        countsAsHotDeal,
       },
     });
 

@@ -121,6 +121,22 @@ export async function POST(req: Request) {
         },
       });
       linkedActivityId = activity.id;
+    } else if (taskType === "CALL") {
+      // Mesma ideia da Videochamada/Visita acima, mas sem meetingOutcome —
+      // Ligação usa callOutcome (ver enum CallOutcome no schema), que fica
+      // null até a conclusão da Task (não existe "PENDING" nesse enum; null
+      // já cobre isso).
+      const activity = await prisma.activity.create({
+        data: {
+          organizationId,
+          dealId,
+          contactId,
+          userId: ownerId ?? userId,
+          type: taskType,
+          body: title,
+        },
+      });
+      linkedActivityId = activity.id;
     }
 
     const task = await prisma.task.create({

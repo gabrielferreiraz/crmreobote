@@ -126,6 +126,7 @@ model Organization {
   userDailyActivities    UserDailyActivity[]
   featureUsageDaily      FeatureUsageDaily[]
   monthlyGoals           MonthlyGoal[]
+  consultantFunnelGoals  ConsultantFunnelGoal[]
   metaAdsConnection      MetaAdsConnection?
   processCategories      ProcessCategory[]
   processPipelines       ProcessPipeline[]
@@ -269,6 +270,8 @@ model User {
   commissionIndividualGoalsSet  CommissionIndividualGoal[] @relation("CommissionIndividualGoalUpdatedBy")
   commissionBonusRules          CommissionBonusRule[]      @relation("CommissionBonusRuleUser")
   commissionBonusAwards         CommissionBonusAward[]     @relation("CommissionBonusAwardBeneficiary")
+  consultantFunnelGoals         ConsultantFunnelGoal[]      @relation("ConsultantFunnelGoalUser")
+  consultantFunnelGoalsSet      ConsultantFunnelGoal[]      @relation("ConsultantFunnelGoalUpdatedBy")
 }
 
 // ─── Google Agenda (OAuth por usuário)───────────────────────────────
@@ -1381,6 +1384,13 @@ model PipelineStage {
   // vazias aqui — lead ainda frio, nada comprometido ainda.
   requiredFields String[] @default([])
 
+  // Definido pelo admin por etapa: negócios OPEN parados aqui (ou em
+  // qualquer etapa mais adiante marcada assim) contam como "negociação
+  // quente" no Funil de Expectativa (lib/goals/consultant-funnel.ts) —
+  // fotografia de agora, não um total acumulado do mês. Default false:
+  // etapas de nutrição/prospecção (lead ainda frio) nunca contam sozinhas.
+  countsAsHotDeal Boolean @default(false)
+
   pipeline           Pipeline   @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   deals              Deal[]
   campaignsTargeting Campaign[]
@@ -1575,6 +1585,42 @@ model MonthlyGoal {
 
   @@unique([organizationId, year, month])
   @@index([organizationId])
+}
+
+// ─── Funil de Expectativa (meta por CONSULTOR, diferente de MonthlyGoal
+// acima, que é só da organização inteira) ───────────────────────────────
+//
+// Supervisor/Gerente/Dono define quanto um consultor deve vender no mês +
+// o ticket médio dele; o resto do funil (vendas/negócios quentes/visitas/
+// ligações, inclusive por dia útil) é sempre CALCULADO a partir desses dois
+// números (ver lib/goals/funnel-calc.ts) — nunca guardado aqui, pra nunca
+// ficar desatualizado se a fórmula de arredondamento ou o calendário de
+// dias úteis mudar depois. Consultor só visualiza a própria linha (Início e
+// Relatórios); quem pode criar/editar é sempre quem tem aquele consultor no
+// próprio escopo (ver lib/team-scope.ts), conferido na API, nunca só na
+// tela. Histórico por mês fica guardado, igual MonthlyGoal.
+model ConsultantFunnelGoal {
+  id             String   @id @default(cuid())
+  organizationId String
+  // O CONSULTOR dono da meta (sempre role MEMBER na prática, mas não
+  // reforçado no schema — a API já confere isso antes de gravar).
+  userId         String
+  year           Int
+  month          Int // 1-12
+  targetValue    Decimal  @db.Decimal(14, 2)
+  averageTicket  Decimal  @db.Decimal(14, 2)
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+  // Quem definiu/alterou por último (Supervisor/Gerente/Dono) — nunca o
+  // próprio consultor.
+  updatedById    String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation("ConsultantFunnelGoalUser", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy    User         @relation("ConsultantFunnelGoalUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([organizationId, userId, year, month])
+  @@index([organizationId, year, month])
 }
 
 // ─── Origens de lead (lista editável, alimenta o Select de "Origem" do
@@ -3456,6 +3502,17 @@ model Activity {
   // PENDING (abaixo) — esse é "ainda não sabemos, mas vamos saber" (tarefa
   // ligada ainda não foi concluída), _esse_ null aqui é "nunca vamos saber".
   meetingOutcome ActivityMeetingOutcome?
+  // Resultado de uma Activity type CALL — campo PRÓPRIO, não reaproveita
+  // meetingOutcome (ver enum CallOutcome abaixo pro motivo). Só
+  // usado/exigido quando type=CALL; qualquer outro type fica sempre null.
+  // null aqui tem o sentido OPOSTO de meetingOutcome null: significa
+  // "ainda não sabemos" (ligação legada, de antes deste campo existir, OU
+  // Task de Ligação ainda não concluída) e por isso NUNCA conta como
+  // atendida no Funil de Expectativa (lib/goals/consultant-funnel.ts) —
+  // ao contrário de meetingOutcome null, que conta como "compareceu" pra
+  // não inflar no-show retroativamente. Aqui o risco é o inverso (inflar
+  // "atendida" retroativamente), por isso o tratamento é invertido.
+  callOutcome    CallOutcome?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
@@ -3508,6 +3565,22 @@ enum ActivityMeetingOutcome {
   // significa "não tem Task ligada pra nunca vir a saber", não "ainda não
   // sabemos".
   PENDING
+}
+
+// Resultado de uma Activity type CALL — perguntado na CONCLUSÃO da Task de
+// Ligação ligada (mesmo princípio de ActivityMeetingOutcome: nunca no
+// momento de criar, só depois, pra não deixar marcar "atendeu" antes da
+// ligação acontecer) ou ao registrar manualmente uma ligação já feita (ver
+// app/api/deals/[id]/activities/route.ts). Deliberadamente só 2 estados,
+// sem "RESCHEDULED"/"PENDING" como ActivityMeetingOutcome — uma ligação não
+// tem o conceito de "remarcar o mesmo compromisso", e null já cobre tanto
+// "legado" quanto "Task ainda não concluída" sem precisar de um 3º estado
+// (ver comentário em Activity.callOutcome acima pro porquê do null ser
+// tratado ao contrário de meetingOutcome). Alimenta o Funil de Expectativa
+// (lib/goals/consultant-funnel.ts).
+enum CallOutcome {
+  ANSWERED
+  NOT_ANSWERED
 }
 
 // ─── Atividade diária por usuário (tempo no CRM + nº de alterações) ────

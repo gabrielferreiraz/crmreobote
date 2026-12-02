@@ -130,9 +130,12 @@ export function TasksListMobile({
   async function toggleComplete(
     taskId: string,
     completed: boolean,
-    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED",
+    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED",
     newDueAt?: string,
   ) {
+    // ANSWERED/NOT_ANSWERED (resultado de Ligação) vai no campo callOutcome,
+    // nunca meetingOutcome (ver CallOutcome no schema).
+    const isCallOutcome = meetingOutcome === "ANSWERED" || meetingOutcome === "NOT_ANSWERED";
     // requestJson (lib/client-request.ts): se o servidor recusar (ex.: sem
     // permissão, reunião sem resultado), mostra o motivo em vez de a tela só
     // "desmarcar sozinha" no refresh.
@@ -141,7 +144,10 @@ export function TasksListMobile({
       json:
         meetingOutcome === "RESCHEDULED"
           ? { meetingOutcome, dueAt: newDueAt }
-          : { completed, ...(meetingOutcome ? { meetingOutcome } : {}) },
+          : {
+              completed,
+              ...(meetingOutcome ? (isCallOutcome ? { callOutcome: meetingOutcome } : { meetingOutcome }) : {}),
+            },
     });
     const data = res.data ?? {};
     if (res.ok && completed && meetingOutcome !== "RESCHEDULED") trackUse("agenda.atividade.concluir");

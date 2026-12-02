@@ -6,11 +6,12 @@ import { Modal } from "./modal";
 import { LoadingDots } from "./loading-dots";
 import { DatePicker } from "./date-picker";
 import { TimePicker } from "./time-picker";
-import { MEETING_OUTCOME_OPTIONS } from "@/lib/activity-icons";
+import { MEETING_OUTCOME_OPTIONS, CALL_OUTCOME_OPTIONS } from "@/lib/activity-icons";
 
 export type MeetingOutcomeResult =
   | { outcome: "ATTENDED" | "NO_SHOW" }
-  | { outcome: "RESCHEDULED"; dueAt: string };
+  | { outcome: "RESCHEDULED"; dueAt: string }
+  | { outcome: "ANSWERED" | "NOT_ANSWERED" };
 
 /**
  * Pergunta o resultado de uma Videochamada/Visita na CONCLUSÃO da tarefa (não
@@ -36,15 +37,17 @@ export function MeetingOutcomeDialog({
   onResolve,
   onClose,
 }: {
-  taskType: "VIDEO_CALL" | "VISIT";
+  taskType: "VIDEO_CALL" | "VISIT" | "CALL";
   onResolve: (result: MeetingOutcomeResult) => Promise<void> | void;
   onClose: () => void;
 }) {
-  const [choice, setChoice] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | null>(null);
+  const isCall = taskType === "CALL";
+  const options = isCall ? CALL_OUTCOME_OPTIONS : MEETING_OUTCOME_OPTIONS;
+  const [choice, setChoice] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED" | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [loading, setLoading] = useState(false);
-  const typeLabel = taskType === "VIDEO_CALL" ? "videochamada" : "visita";
+  const typeLabel = taskType === "VIDEO_CALL" ? "videochamada" : taskType === "VISIT" ? "visita" : "ligação";
 
   async function confirm() {
     if (!choice) return;
@@ -57,7 +60,7 @@ export function MeetingOutcomeDialog({
     setLoading(false);
   }
 
-  const canConfirm = choice === "ATTENDED" || choice === "NO_SHOW" || (choice === "RESCHEDULED" && !!rescheduleDate);
+  const canConfirm = choice === "RESCHEDULED" ? !!rescheduleDate : choice !== null;
 
   return (
     <Modal onClose={onClose} maxWidth="max-w-md" mobileSheet>
@@ -88,7 +91,7 @@ export function MeetingOutcomeDialog({
       </div>
 
       <div className="mt-5 divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-white/[0.08] dark:border-white/10 lg:hidden">
-        {MEETING_OUTCOME_OPTIONS.map((opt) => {
+        {options.map((opt) => {
           const Icon = opt.icon;
           const isSelected = choice === opt.value;
           return (
@@ -118,8 +121,8 @@ export function MeetingOutcomeDialog({
         })}
       </div>
 
-      <div className="mt-5 hidden grid-cols-3 gap-2.5 lg:grid">
-        {MEETING_OUTCOME_OPTIONS.map((opt) => {
+      <div className={`mt-5 hidden gap-2.5 lg:grid ${options.length === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
+        {options.map((opt) => {
           const Icon = opt.icon;
           const isSelected = choice === opt.value;
           return (
@@ -134,9 +137,9 @@ export function MeetingOutcomeDialog({
             >
               <div
                 className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${isSelected
-                  ? opt.value === "ATTENDED"
+                  ? opt.value === "ATTENDED" || opt.value === "ANSWERED"
                     ? "bg-emerald-100 dark:bg-emerald-900/60"
-                    : opt.value === "NO_SHOW"
+                    : opt.value === "NO_SHOW" || opt.value === "NOT_ANSWERED"
                       ? "bg-rose-100 dark:bg-rose-900/60"
                       : "bg-amber-100 dark:bg-amber-900/60"
                   : "bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -8,7 +8,7 @@ import { ArrowLeft, StickyNote, CircleDot, CheckCircle2, XCircle, Clock, Loader2
 import { formatCurrency, halfCurrencyValue, daysSince } from "@/lib/format";
 import { isStale } from "@/lib/stale";
 import { normalizePhoneNumber, toDialNumber } from "@/lib/phone-normalize";
-import { ACTIVITY_TABS, ACTIVITY_ICON, ACTIVITY_BODY_TEMPLATES, MEETING_OUTCOME_OPTIONS } from "@/lib/activity-icons";
+import { ACTIVITY_TABS, ACTIVITY_ICON, ACTIVITY_BODY_TEMPLATES, MEETING_OUTCOME_OPTIONS, CALL_OUTCOME_OPTIONS } from "@/lib/activity-icons";
 import { MeetingOutcomeDialog, type MeetingOutcomeResult } from "@/components/meeting-outcome-dialog";
 import { DealSplitSection, type DealSplitData } from "./deal-split-section";
 import { Avatar } from "@/components/avatar";
@@ -206,6 +206,7 @@ type Activity = {
   createdAt: string | Date;
   userId: string;
   meetingOutcome: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null;
+  callOutcome: "ANSWERED" | "NOT_ANSWERED" | null;
   user: { name: string; photoUrl: string | null };
 };
 
@@ -289,12 +290,17 @@ function ActivityItem({
   onConfirmDelete: (activity: Activity) => void;
   onSave: (
     activityId: string,
-    fields: { activityBody: string; meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null },
+    fields: {
+      activityBody: string;
+      meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null;
+      callOutcome?: "ANSWERED" | "NOT_ANSWERED" | null;
+    },
   ) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState("");
   const [meetingOutcome, setMeetingOutcome] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null>(null);
+  const [callOutcome, setCallOutcome] = useState<"ANSWERED" | "NOT_ANSWERED" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -318,11 +324,13 @@ function ActivityItem({
   }
 
   const isMeetingOrVisit = activity.type === "VIDEO_CALL" || activity.type === "VISIT";
+  const isCall = activity.type === "CALL";
   const Icon = ACTIVITY_ICON[activity.type] ?? StickyNote;
 
   function startEdit() {
     setBody(activity.body ?? "");
     setMeetingOutcome(activity.meetingOutcome);
+    setCallOutcome(activity.callOutcome);
     setEditing(true);
     setError(null);
   }
@@ -339,6 +347,7 @@ function ActivityItem({
     const result = await onSave(activity.id, {
       activityBody: body,
       meetingOutcome: isMeetingOrVisit ? meetingOutcome : undefined,
+      callOutcome: isCall ? callOutcome : undefined,
     });
     setSaving(false);
     if (!result.ok) {
@@ -362,10 +371,28 @@ function ActivityItem({
     { value: "PENDING" as const, label: "Aguardando", icon: Clock },
     ...MEETING_OUTCOME_OPTIONS,
   ];
+  // Ligação não tem "Aguardando" próprio (ver CallOutcome no schema — null já
+  // cobre isso), por isso não leva o mesmo prefixo de editableMeetingOutcomes.
+  const outcomeOptions: {
+    value: string;
+    label: string;
+    icon: ComponentType<{ className?: string; strokeWidth?: number }>;
+    activeClass?: string;
+  }[] = isMeetingOrVisit
+    ? editableMeetingOutcomes
+    : isCall
+      ? CALL_OUTCOME_OPTIONS
+      : [];
+  const outcomeValue: string | null = isMeetingOrVisit ? meetingOutcome : isCall ? callOutcome : null;
 
-  function mobileOutcomeSelectedClass(value: (typeof editableMeetingOutcomes)[number]["value"]) {
-    if (value === "ATTENDED") return "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300";
-    if (value === "NO_SHOW") return "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300";
+  function pickOutcome(value: string) {
+    if (isMeetingOrVisit) setMeetingOutcome(value as typeof meetingOutcome);
+    else if (isCall) setCallOutcome(value as "ANSWERED" | "NOT_ANSWERED");
+  }
+
+  function mobileOutcomeSelectedClass(value: string) {
+    if (value === "ATTENDED" || value === "ANSWERED") return "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300";
+    if (value === "NO_SHOW" || value === "NOT_ANSWERED") return "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300";
     if (value === "RESCHEDULED") return "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300";
     return "bg-brand/10 text-brand dark:bg-brand/15 dark:text-brand-hover";
   }
@@ -389,25 +416,29 @@ function ActivityItem({
               className="field-input"
               placeholder="O que foi feito e qual o próximo passo?"
             />
-            {isMeetingOrVisit && (
+            {(isMeetingOrVisit || isCall) && (
               <>
                 <fieldset className="space-y-1.5 lg:hidden">
                   <legend className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                     Resultado da atividade
                   </legend>
                   <div className="grid grid-cols-2 overflow-hidden rounded-md border border-neutral-200 bg-neutral-50/60 dark:border-white/10 dark:bg-white/[0.025]">
-                    {editableMeetingOutcomes.map((opt, index) => {
+                    {outcomeOptions.map((opt, index) => {
                       const OutcomeIcon = opt.icon;
-                      const selected = meetingOutcome === opt.value;
+                      const selected = outcomeValue === opt.value;
+                      // Borda calculada pela quantidade real de opções (2 pra
+                      // Ligação, 4 pra Videochamada/Visita) — em 2 opções (1
+                      // linha só) nunca tem borda inferior.
+                      const rows = Math.ceil(outcomeOptions.length / 2);
                       return (
                         <button
                           key={opt.value}
                           type="button"
-                          onClick={() => setMeetingOutcome(opt.value)}
+                          onClick={() => pickOutcome(opt.value)}
                           aria-pressed={selected}
                           className={`flex min-h-11 items-center justify-center gap-2 px-2 py-2 text-center text-xs font-medium transition-colors ${
                             index % 2 === 0 ? "border-r border-neutral-200 dark:border-white/10" : ""
-                          } ${index < 2 ? "border-b border-neutral-200 dark:border-white/10" : ""} ${
+                          } ${index < (rows - 1) * 2 ? "border-b border-neutral-200 dark:border-white/10" : ""} ${
                             selected
                               ? mobileOutcomeSelectedClass(opt.value)
                               : "bg-transparent text-neutral-500 active:bg-neutral-100 dark:text-neutral-400 dark:active:bg-white/[0.05]"
@@ -422,15 +453,14 @@ function ActivityItem({
                 </fieldset>
 
                 <div className="hidden flex-wrap gap-1.5 lg:flex">
-                  {editableMeetingOutcomes.map((opt) => (
+                  {outcomeOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setMeetingOutcome(opt.value)}
+                    onClick={() => pickOutcome(opt.value)}
                     className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                      meetingOutcome === opt.value
-                        ? (opt as { activeClass?: string }).activeClass ??
-                          "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
+                      outcomeValue === opt.value
+                        ? opt.activeClass ?? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
                         : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
                     }`}
                   >
@@ -488,6 +518,11 @@ function ActivityItem({
                     </span>
                   )
                 )}
+                {activity.callOutcome === "NOT_ANSWERED" && (
+                  <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                    Não atendeu
+                  </span>
+                )}
                 {canEdit && (
                   <>
                     <button
@@ -537,6 +572,15 @@ function ActivityItem({
                     {activity.meetingOutcome === "PENDING"
                       ? "Aguardando"
                       : MEETING_OUTCOME_OPTIONS.find((option) => option.value === activity.meetingOutcome)?.label}
+                  </span>
+                )}
+                {activity.callOutcome && (
+                  <span
+                    className={`text-[10px] font-medium ${
+                      activity.callOutcome === "ANSWERED" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    {CALL_OUTCOME_OPTIONS.find((option) => option.value === activity.callOutcome)?.label}
                   </span>
                 )}
                 {canEdit && (
@@ -683,8 +727,12 @@ export function DealDetail({
   // problema que essa mudança corrige: "Compareceu" marcado por padrão
   // registrava comparecimento antes do encontro acontecer).
   const [meetingOutcome, setMeetingOutcome] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | null>(null);
-  // Id da Task VIDEO_CALL/VISIT sendo concluída — abre o MeetingOutcomeDialog
-  // em vez de concluir direto (ver toggleTask).
+  // Mesma ideia de meetingOutcome acima, pra aba Ligação (ver CallOutcome no
+  // schema) — campo próprio porque o nome do campo que o servidor espera
+  // também é diferente (callOutcome, não meetingOutcome).
+  const [callOutcome, setCallOutcome] = useState<"ANSWERED" | "NOT_ANSWERED" | null>(null);
+  // Id da Task VIDEO_CALL/VISIT/CALL sendo concluída — abre o
+  // MeetingOutcomeDialog em vez de concluir direto (ver toggleTask).
   const [meetingOutcomeTaskId, setMeetingOutcomeTaskId] = useState<string | null>(null);
   const [lossDialogOpen, setLossDialogOpen] = useState(false);
   const [wonDialogOpen, setWonDialogOpen] = useState(false);
@@ -1108,12 +1156,12 @@ export function DealDetail({
   }
 
   async function toggleTask(taskId: string, completed: boolean) {
-    // Concluindo (não desmarcando) uma Videochamada/Visita — precisa do
-    // resultado antes (ver MeetingOutcomeDialog); desmarcar continua
+    // Concluindo (não desmarcando) uma Videochamada/Visita/Ligação — precisa
+    // do resultado antes (ver MeetingOutcomeDialog); desmarcar continua
     // instantâneo, igual antes.
     if (completed) {
       const task = deal.tasks.find((t) => t.id === taskId);
-      if (task && (task.type === "VIDEO_CALL" || task.type === "VISIT")) {
+      if (task && (task.type === "VIDEO_CALL" || task.type === "VISIT" || task.type === "CALL")) {
         setMeetingOutcomeTaskId(taskId);
         return;
       }
@@ -1125,12 +1173,15 @@ export function DealDetail({
 
   async function resolveMeetingOutcome(result: MeetingOutcomeResult) {
     if (!meetingOutcomeTaskId) return;
+    const isCallOutcomeResult = result.outcome === "ANSWERED" || result.outcome === "NOT_ANSWERED";
     const res = await requestJson(`/api/tasks/${meetingOutcomeTaskId}`, {
       method: "PUT",
       json:
         result.outcome === "RESCHEDULED"
           ? { meetingOutcome: "RESCHEDULED", dueAt: result.dueAt }
-          : { completed: true, meetingOutcome: result.outcome },
+          : isCallOutcomeResult
+            ? { completed: true, callOutcome: result.outcome }
+            : { completed: true, meetingOutcome: result.outcome },
     });
     setMeetingOutcomeTaskId(null);
     router.refresh();
@@ -1187,7 +1238,11 @@ export function DealDetail({
 
   async function saveActivityEdit(
     activityId: string,
-    fields: { activityBody: string; meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null },
+    fields: {
+      activityBody: string;
+      meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | null;
+      callOutcome?: "ANSWERED" | "NOT_ANSWERED" | null;
+    },
   ): Promise<{ ok: boolean; error?: string }> {
     const res = await fetch(`/api/activities/${activityId}`, {
       method: "PUT",
@@ -1225,10 +1280,14 @@ export function DealDetail({
     setSaving(true);
 
     const isMeetingOrVisit = activeTab === "VIDEO_CALL" || activeTab === "VISIT";
+    const isCallTab = activeTab === "CALL";
     // Com Prazo, uma Task vai ser criada logo abaixo e o resultado passa a
     // ser perguntado só na conclusão dela — PENDING aqui é só o estado
-    // inicial "aguardando". Sem Prazo não existe conclusão futura nenhuma
-    // pra perguntar depois, então usa o que foi escolhido no seletor.
+    // inicial "aguardando" (Videochamada/Visita). Ligação não manda
+    // callOutcome nenhum nesse caso (fica null até a conclusão — ver
+    // CallOutcome no schema, não tem "PENDING" próprio). Sem Prazo não
+    // existe conclusão futura nenhuma pra perguntar depois, então usa o que
+    // foi escolhido no seletor.
     // Registro da atividade falhou (sem permissão, sem internet): PARA aqui,
     // mostra o motivo e mantém o texto digitado no campo — antes o formulário
     // era limpo igual e a anotação sumia sem ter sido salva.
@@ -1236,13 +1295,15 @@ export function DealDetail({
       method: "POST",
       json: isMeetingOrVisit
         ? { type: activeTab, activityBody: body, meetingOutcome: dueDate ? "PENDING" : meetingOutcome }
-        : { type: activeTab, activityBody: body },
+        : isCallTab
+          ? { type: activeTab, activityBody: body, ...(dueDate ? {} : { callOutcome }) }
+          : { type: activeTab, activityBody: body },
     });
     if (!activityRes.ok) {
       setSaving(false);
       return;
     }
-    const activityId: string | undefined = isMeetingOrVisit ? activityRes.data?.id : undefined;
+    const activityId: string | undefined = isMeetingOrVisit || isCallTab ? activityRes.data?.id : undefined;
 
     if (dueDate) {
       const taskRes = await requestJson(
@@ -1302,6 +1363,7 @@ export function DealDetail({
     setDueDate("");
     setDueTime("");
     setMeetingOutcome(null);
+    setCallOutcome(null);
     setScheduleWhatsApp({ enabled: false, message: "" });
     setSaving(false);
     setMobileComposerOpen(false);
@@ -1873,6 +1935,27 @@ export function DealDetail({
                   })}
                 </div>
               )}
+              {activeTab === "CALL" && !dueDate && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-neutral-500 dark:text-neutral-400">Resultado:</span>
+                  {CALL_OUTCOME_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setCallOutcome(opt.value)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                          callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flex items-end justify-between gap-3">
                 <div className="flex gap-2">
                   <div className="space-y-1">
@@ -1886,7 +1969,12 @@ export function DealDetail({
                 </div>
                 <button
                   type="submit"
-                  disabled={saving || !body.trim() || ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome)}
+                  disabled={
+                    saving ||
+                    !body.trim() ||
+                    ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome) ||
+                    (activeTab === "CALL" && !dueDate && !callOutcome)
+                  }
                   className="btn-primary btn-sm shrink-0"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.5} />}
@@ -2356,6 +2444,27 @@ export function DealDetail({
                     })}
                   </div>
                 )}
+                {activeTab === "CALL" && !dueDate && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Resultado:</span>
+                    {CALL_OUTCOME_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setCallOutcome(opt.value)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                            callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end sm:justify-between">
                   <div className="flex gap-2">
                     <div className="space-y-1 flex-1 sm:flex-initial">
@@ -2369,7 +2478,12 @@ export function DealDetail({
                   </div>
                   <button
                     type="submit"
-                    disabled={saving || !body.trim() || ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome)}
+                    disabled={
+                      saving ||
+                      !body.trim() ||
+                      ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome) ||
+                      (activeTab === "CALL" && !dueDate && !callOutcome)
+                    }
                     className="btn-primary w-full py-2.5 text-sm font-semibold sm:w-auto sm:py-1.5"
                   >
                     {saving && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />}
@@ -2882,7 +2996,10 @@ export function DealDetail({
 
       {meetingOutcomeTaskId && (
         <MeetingOutcomeDialog
-          taskType={deal.tasks.find((t) => t.id === meetingOutcomeTaskId)?.type === "VISIT" ? "VISIT" : "VIDEO_CALL"}
+          taskType={(() => {
+            const t = deal.tasks.find((t) => t.id === meetingOutcomeTaskId)?.type;
+            return t === "VISIT" ? "VISIT" : t === "CALL" ? "CALL" : "VIDEO_CALL";
+          })()}
           onResolve={resolveMeetingOutcome}
           onClose={() => setMeetingOutcomeTaskId(null)}
         />

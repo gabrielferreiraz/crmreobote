@@ -17,12 +17,13 @@ import { readJsonObjectOrError } from "@/lib/read-body";
 export const dynamic = "force-dynamic";
 
 const VALID_MEETING_OUTCOMES = ["ATTENDED", "NO_SHOW", "RESCHEDULED"] as const;
+const VALID_CALL_OUTCOMES = ["ANSWERED", "NOT_ANSWERED"] as const;
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { title, description, dueAt, completed, meetingOutcome, dealId, contactId } = body as {
+  const { title, description, dueAt, completed, meetingOutcome, callOutcome, dealId, contactId } = body as {
     title?: string;
     description?: string;
     dueAt?: string | null;
@@ -32,6 +33,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     // não é aceito aqui: é um estado só interno (Activity recém-criada,
     // ainda sem resposta), nunca algo que o cliente manda de propósito.
     meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED";
+    // Equivalente de meetingOutcome pra Task de Ligação (ver CallOutcome no
+    // schema) — só 2 estados, sem "RESCHEDULED"/"PENDING".
+    callOutcome?: "ANSWERED" | "NOT_ANSWERED";
     // Trocar o negócio/contato vinculado (ver EditTaskDialog em
     // task-detail-modal.tsx) — `undefined` (campo ausente do body) nunca
     // toca o vínculo atual, igual todo o resto deste PUT; `null`/"" limpa o
@@ -46,6 +50,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   }
   if (meetingOutcome === "RESCHEDULED" && !dueAt) {
     return NextResponse.json({ error: "Informe a nova data/horário da remarcação" }, { status: 400 });
+  }
+  if (callOutcome !== undefined && !VALID_CALL_OUTCOMES.includes(callOutcome)) {
+    return NextResponse.json({ error: "callOutcome inválido" }, { status: 400 });
   }
 
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
@@ -69,8 +76,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!existing) return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
 
     const isMeetingOrVisit = existing.type === "VIDEO_CALL" || existing.type === "VISIT";
+    const isCall = existing.type === "CALL";
     if (meetingOutcome !== undefined && !isMeetingOrVisit) {
       return NextResponse.json({ error: "meetingOutcome só se aplica a Videochamada/Visita" }, { status: 400 });
+    }
+    if (callOutcome !== undefined && !isCall) {
+      return NextResponse.json({ error: "callOutcome só se aplica a Ligação" }, { status: 400 });
     }
 
     // Mesma validação de POST /api/tasks (lib/task-link-guard.ts): trocar o
@@ -98,6 +109,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       // API direto sem passar pelo diálogo (components/meeting-outcome-dialog.tsx).
       if (!currentOutcome || currentOutcome === "PENDING") {
         return NextResponse.json({ error: "Informe o resultado da videochamada/visita antes de concluir" }, { status: 400 });
+      }
+    }
+    // Mesmo gate acima, pra Ligação — sem o desvio de RESCHEDULED (não existe
+    // pra Ligação, ver CallOutcome no schema).
+    if (completed === true && isCall) {
+      const currentCallOutcome = callOutcome ?? existing.activity?.callOutcome;
+      if (!currentCallOutcome) {
+        return NextResponse.json({ error: "Informe se a ligação foi atendida antes de concluir" }, { status: 400 });
       }
     }
 
@@ -142,17 +161,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       // no resultado — edição comum (só título/data) não escreve à toa.
       async function resolveLinkedActivity() {
         if (existing!.activity) return existing!.activity;
+        // Só chamada quando isMeetingOrVisit OU isCall já foi confirmado —
+        // TaskType e ActivityType não são o mesmo tipo pro TS. Ligação não
+        // leva meetingOutcome: "PENDING" (fica null até ganhar callOutcome
+        // mais abaixo — ver CallOutcome no schema pro porquê de não ter um
+        // "PENDING" próprio).
         const created = await tx.activity.create({
           data: {
             organizationId,
             dealId: existing!.dealId,
             contactId: existing!.contactId,
             userId: accessUserId,
-            // Só chamada quando isMeetingOrVisit já foi confirmado —
-            // TaskType e ActivityType não são o mesmo tipo pro TS.
-            type: existing!.type as "VIDEO_CALL" | "VISIT",
+            type: existing!.type as "VIDEO_CALL" | "VISIT" | "CALL",
             body: existing!.title,
-            meetingOutcome: "PENDING",
+            ...(existing!.type === "CALL" ? {} : { meetingOutcome: "PENDING" as const }),
           },
         });
         await tx.task.update({ where: { id: existing!.id }, data: { activityId: created.id } });
@@ -217,6 +239,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       } else if (completed === true && isMeetingOrVisit && meetingOutcome) {
         const activity = await resolveLinkedActivity();
         await tx.activity.update({ where: { id: activity.id }, data: { meetingOutcome } });
+      } else if (completed === true && isCall && callOutcome) {
+        const activity = await resolveLinkedActivity();
+        await tx.activity.update({ where: { id: activity.id }, data: { callOutcome } });
       }
 
       return tx.task.update({

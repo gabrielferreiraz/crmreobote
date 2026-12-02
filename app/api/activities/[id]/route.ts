@@ -12,6 +12,7 @@ import { readJsonObjectOrError } from "@/lib/read-body";
 export const dynamic = "force-dynamic";
 
 const VALID_MEETING_OUTCOMES = ["ATTENDED", "NO_SHOW", "RESCHEDULED", "PENDING"] as const;
+const VALID_CALL_OUTCOMES = ["ANSWERED", "NOT_ANSWERED"] as const;
 
 async function hasPermission(args: {
   organizationId: string;
@@ -63,13 +64,17 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { activityBody, meetingOutcome } = body as {
+  const { activityBody, meetingOutcome, callOutcome } = body as {
     activityBody?: string;
     meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING";
+    callOutcome?: "ANSWERED" | "NOT_ANSWERED";
   };
 
   if (meetingOutcome !== undefined && !VALID_MEETING_OUTCOMES.includes(meetingOutcome)) {
     return NextResponse.json({ error: "meetingOutcome inválido" }, { status: 400 });
+  }
+  if (callOutcome !== undefined && !VALID_CALL_OUTCOMES.includes(callOutcome)) {
+    return NextResponse.json({ error: "callOutcome inválido" }, { status: 400 });
   }
 
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
@@ -99,13 +104,23 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (meetingOutcome !== undefined && !isMeetingOrVisit) {
       return NextResponse.json({ error: "meetingOutcome só se aplica a Videochamada/Visita" }, { status: 400 });
     }
+    if (callOutcome !== undefined && existing.type !== "CALL") {
+      return NextResponse.json({ error: "callOutcome só se aplica a Ligação" }, { status: 400 });
+    }
 
-    const updateData: { body?: string | null; meetingOutcome?: typeof meetingOutcome } = {};
+    const updateData: {
+      body?: string | null;
+      meetingOutcome?: typeof meetingOutcome;
+      callOutcome?: typeof callOutcome;
+    } = {};
     if (activityBody !== undefined) {
       updateData.body = activityBody || null;
     }
     if (meetingOutcome !== undefined) {
       updateData.meetingOutcome = meetingOutcome;
+    }
+    if (callOutcome !== undefined) {
+      updateData.callOutcome = callOutcome;
     }
 
     if (Object.keys(updateData).length === 0) {

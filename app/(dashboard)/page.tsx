@@ -13,6 +13,8 @@ import { resolveAvatarUrlMap } from "@/lib/r2";
 import { runWithTenant } from "@/lib/tenant-context";
 import { fetchDealsList, countDeals } from "@/lib/deals/list-query";
 import { getCurrentMonthGoalProgress } from "@/lib/goals/suggestion";
+import { getOwnConsultantFunnel } from "@/lib/goals/consultant-funnel";
+import { ConsultantFunnelDisplay } from "@/components/consultant-funnel-display";
 import { countUnreadThreads } from "@/lib/whatsapp/conversations";
 import { Avatar } from "@/components/avatar";
 import { EmptyState } from "@/components/empty-state";
@@ -96,6 +98,11 @@ export default async function HomePage() {
   // uma % sem significado real pra quem não vê tudo (mesma decisão do
   // Pipeline, ver pipeline/page.tsx).
   const isOwnerForGoal = session!.user.role === "OWNER";
+  // Funil de Expectativa é SEMPRE o próprio — não respeita escopo de equipe
+  // (Supervisor/Gerente/Dono gerenciam em Relatórios → Funil de
+  // Expectativa; ver lib/goals/consultant-funnel.ts). Só MEMBER por
+  // enquanto, mesmo critério de isOwnerForGoal acima.
+  const isMemberForFunnel = session!.user.role === "MEMBER";
   const seesAllBirthdays = session!.user.role === "OWNER";
   const alertBefore = new Date(nowMs - STALE_DEAL_ALERT_DAYS * 24 * 60 * 60 * 1000);
 
@@ -122,6 +129,7 @@ export default async function HomePage() {
     birthdays,
     overdueTasksCount,
     myCouponRow,
+    ownFunnel,
   ] = await Promise.all([
     prisma.pipeline.findFirst({
       where: { organizationId, isDefault: true },
@@ -204,6 +212,7 @@ export default async function HomePage() {
       where: { organizationId_userId: { organizationId, userId } },
       select: { coupons: true },
     }),
+    isMemberForFunnel ? getOwnConsultantFunnel(organizationId, userId) : Promise.resolve(null),
   ]);
 
   const openKpi = dealKpis.find((row) => row.status === "OPEN");
@@ -404,6 +413,18 @@ export default async function HomePage() {
           )}
         </div>
       </div>
+
+      {isMemberForFunnel && ownFunnel && (
+        <div className="card p-4 sm:p-5">
+          <h2 className="mb-3 text-sm font-medium text-neutral-700 dark:text-neutral-300">Funil de Expectativa</h2>
+          <ConsultantFunnelDisplay
+            goal={ownFunnel.goal}
+            expectation={ownFunnel.expectation}
+            real={ownFunnel.real}
+            businessDays={ownFunnel.businessDays}
+          />
+        </div>
+      )}
 
       <StaleDealsList
         initialDeals={staleDeals}

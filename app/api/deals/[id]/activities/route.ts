@@ -38,7 +38,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { type, activityBody, meetingOutcome } = body as { type?: string; activityBody?: string; meetingOutcome?: string };
+  const { type, activityBody, meetingOutcome, callOutcome } = body as {
+    type?: string;
+    activityBody?: string;
+    meetingOutcome?: string;
+    callOutcome?: string;
+  };
 
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
   if (!access.ok) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
@@ -79,6 +84,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "meetingOutcome é obrigatório para Videochamada/Visita" }, { status: 400 });
   }
 
+  // callOutcome é o equivalente de meetingOutcome pra Ligação, mas com um
+  // detalhe diferente de propósito: aqui NÃO existe "PENDING" (ver enum
+  // CallOutcome no schema) — quando a ligação ainda vai acontecer (dueDate
+  // futuro, Task sendo criada logo depois por deal-detail.tsx), o campo
+  // simplesmente não é enviado e fica null até a conclusão da Task. Por
+  // isso, diferente de meetingOutcome, callOutcome nunca é "obrigatório"
+  // aqui no servidor — quem garante que uma ligação já acontecida não fica
+  // sem resposta é a tela (botão desabilitado até escolher).
+  const validCallOutcomes = ["ANSWERED", "NOT_ANSWERED"];
+  if (callOutcome !== undefined && !validCallOutcomes.includes(callOutcome)) {
+    return NextResponse.json({ error: "callOutcome inválido" }, { status: 400 });
+  }
+  if (callOutcome !== undefined && type !== "CALL") {
+    return NextResponse.json({ error: "callOutcome só se aplica a Ligação" }, { status: 400 });
+  }
+
   return runWithTenant(organizationId, async () => {
     // Colaborativo: quem compartilha o negócio via grupo também pode
     // registrar atividade nele como coautor (ver lib/share-groups.ts).
@@ -102,6 +123,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           | "VISIT",
         body: activityBody,
         meetingOutcome: meetingOutcome as "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "PENDING" | undefined,
+        callOutcome: callOutcome as "ANSWERED" | "NOT_ANSWERED" | undefined,
       },
       include: { user: { select: USER_PUBLIC_SELECT } },
     });

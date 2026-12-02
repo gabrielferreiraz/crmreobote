@@ -86,7 +86,12 @@ export function TaskRow({
   deals,
 }: {
   task: Task;
-  onToggle: (id: string, completed: boolean, meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED", newDueAt?: string) => void;
+  onToggle: (
+    id: string,
+    completed: boolean,
+    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED",
+    newDueAt?: string,
+  ) => void;
   onDelete?: (id: string) => Promise<void> | void;
   /** Qualquer papel com acesso à tarefa pode excluir — ver TaskDetailModal. */
   canDelete?: boolean;

@@ -95,7 +95,12 @@ export function TaskCalendar({
   deals,
 }: {
   tasks: Task[];
-  onToggle: (id: string, completed: boolean, meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED", newDueAt?: string) => void;
+  onToggle: (
+    id: string,
+    completed: boolean,
+    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED",
+    newDueAt?: string,
+  ) => void;
   onDelete?: (id: string) => Promise<void> | void;
   /** Arrastar-e-soltar pra outro dia (uma ou várias tarefas selecionadas de
    * uma vez) — ver POST /api/tasks/bulk-move. Opcional: sem isso, a grade

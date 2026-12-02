@@ -464,6 +464,34 @@ body {
   transform-origin: top right;
 }
 
+/* Funil de Expectativa (components/charts/expectation-funnel.tsx) — cada
+   faixa "cresce" de cima pra baixo ao abrir o diálogo, com um atraso
+   crescente por índice (ver `animationDelay` inline no componente). Cresce
+   a partir do topo (transform-origin top) pra acompanhar o sentido natural
+   do funil (afunila de cima pra baixo), não do centro. */
+@keyframes funnel-band-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.animate-funnel-band {
+  animation: funnel-band-in 460ms var(--ease-smooth) both;
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-funnel-band {
+    animation: none;
+  }
+}
+
 /* O sino chama atenção uma vez por ciclo, sem pulsar o tempo inteiro. */
 @keyframes notification-bell-attention {
   0%,

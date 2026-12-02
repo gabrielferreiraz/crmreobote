@@ -156,3 +156,23 @@ const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
 export function brazilDateTime(date: Date): string {
   return DATE_TIME_FORMATTER.format(date);
 }
+
+/**
+ * Quantos dias úteis (segunda a sexta) tem um mês civil — usado pelo Funil
+ * de Expectativa (lib/goals/funnel-calc.ts) pra quebrar a meta mensal de
+ * ligações atendidas numa meta diária. `month` é 1-12 (mesma convenção de
+ * MonthlyGoal/ConsultantFunnelGoal no schema, diferente do `month` 0-11 de
+ * getBrazilParts acima). É aritmética de calendário pura (não depende de
+ * "agora"), por isso usa Date.UTC direto em vez de getBrazilParts — não tem
+ * fuso envolvido em "quantos dias 1..N do mês caem num fim de semana".
+ * Sem calendário de feriados (não pedido; dá pra evoluir depois).
+ */
+export function businessDaysInMonth(year: number, month: number): number {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  let count = 0;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) count++;
+  }
+  return count;
+}

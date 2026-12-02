@@ -16,7 +16,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2, Loader2, Settings2 } from "lucide-react";
+import { GripVertical, Plus, Trash2, Loader2, Settings2, Flame } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { getEffectiveRequiredFields, REQUIRABLE_DEAL_FIELDS, type RequirableDealField } from "@/lib/deal-required-fields";
 import { requestJson } from "@/lib/client-request";
@@ -27,6 +27,10 @@ type Stage = {
   color: string | null;
   order: number;
   requiredFields: string[];
+  // Negócios OPEN parados aqui (ou em qualquer etapa marcada assim) contam
+  // como "negociação quente" no Funil de Expectativa (ver
+  // lib/goals/consultant-funnel.ts).
+  countsAsHotDeal: boolean;
   _count: { deals: number };
 };
 
@@ -119,6 +123,17 @@ export function StageManager({
     if (res.ok) router.refresh();
   }
 
+  async function toggleHotDeal(stageId: string, countsAsHotDeal: boolean) {
+    const prev = stages.find((s) => s.id === stageId)?.countsAsHotDeal;
+    setStages((s) => s.map((st) => (st.id === stageId ? { ...st, countsAsHotDeal } : st)));
+    const res = await requestJson(`/api/pipelines/${pipelineId}/stages/${stageId}`, {
+      method: "PATCH",
+      json: { countsAsHotDeal },
+    });
+    if (!res.ok) setStages((s) => s.map((st) => (st.id === stageId ? { ...st, countsAsHotDeal: prev ?? false } : st)));
+    if (res.ok) router.refresh();
+  }
+
   async function deleteStage(stageId: string) {
     setError(null);
     const res = await fetch(`/api/pipelines/${pipelineId}/stages/${stageId}`, {
@@ -173,6 +188,7 @@ export function StageManager({
                 onRename={renameStage}
                 onRecolor={recolorStage}
                 onToggleRequiredField={toggleRequiredField}
+                onToggleHotDeal={toggleHotDeal}
                 onDelete={() => setStageToDelete(stage)}
               />
             ))}
@@ -218,12 +234,14 @@ function StageRow({
   onRename,
   onRecolor,
   onToggleRequiredField,
+  onToggleHotDeal,
   onDelete,
 }: {
   stage: Stage;
   onRename: (id: string, name: string) => void;
   onRecolor: (id: string, color: string) => void;
   onToggleRequiredField: (id: string, field: RequirableDealField, checked: boolean) => void;
+  onToggleHotDeal: (id: string, countsAsHotDeal: boolean) => void;
   onDelete: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -346,6 +364,20 @@ function StageRow({
           </div>
         )}
       </div>
+
+      <button
+        type="button"
+        onClick={() => onToggleHotDeal(stage.id, !stage.countsAsHotDeal)}
+        className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors ${
+          stage.countsAsHotDeal
+            ? "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400"
+            : "text-neutral-400 hover:bg-neutral-100 dark:text-neutral-500 dark:hover:bg-neutral-800"
+        }`}
+        title="Negócios abertos nesta etapa contam como 'negociação quente' no Funil de Expectativa"
+      >
+        <Flame className="h-3.5 w-3.5" strokeWidth={2} />
+        Quente
+      </button>
 
       <span className="text-xs text-neutral-400 dark:text-neutral-500">{stage._count.deals} negócios</span>
 

@@ -84,7 +84,12 @@ export async function wonValueByPerson(args: {
   db?: Prisma.TransactionClient;
 }): Promise<Map<string, number>> {
   const { organizationId, where, personIds } = args;
-  const client = (args.db ?? prisma) as Prisma.TransactionClient;
+  // "as unknown as" (não só "as") — o schema cresceu o bastante pra essa
+  // comparação direta estourar o limite de profundidade do TypeScript
+  // ("Excessive stack depth comparing types") a cada novo model adicionado;
+  // o cast em 2 passos evita a comparação estrutural recursiva sem mudar o
+  // comportamento em runtime (são o mesmo client Prisma de sempre).
+  const client = (args.db ?? prisma) as unknown as Prisma.TransactionClient;
   const wanted = new Set(personIds);
 
   const plain = await client.deal.groupBy({

@@ -166,12 +166,17 @@ export function TasksList({
   async function toggleComplete(
     taskId: string,
     completed: boolean,
-    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED",
+    meetingOutcome?: "ATTENDED" | "NO_SHOW" | "RESCHEDULED" | "ANSWERED" | "NOT_ANSWERED",
     newDueAt?: string,
   ) {
     // Pega a tarefa ANTES do refresh (que troca `initialTasks`) — é dela que
     // vem o tipo/contato/negócio pra decidir a sugestão de follow-up abaixo.
     const task = initialTasks.find((t) => t.id === taskId) ?? null;
+    // ANSWERED/NOT_ANSWERED (resultado de Ligação) vai no campo callOutcome,
+    // nunca meetingOutcome — mesmo parâmetro aqui só pra não duplicar toda
+    // essa cadeia de props só por causa do nome do campo (ver CallOutcome
+    // no schema).
+    const isCallOutcome = meetingOutcome === "ANSWERED" || meetingOutcome === "NOT_ANSWERED";
     // requestJson (lib/client-request.ts): se o servidor recusar (ex.: sem
     // permissão, reunião sem resultado), mostra o motivo em vez de a tela só
     // "desmarcar sozinha" no refresh.
@@ -180,7 +185,10 @@ export function TasksList({
       json:
         meetingOutcome === "RESCHEDULED"
           ? { meetingOutcome, dueAt: newDueAt }
-          : { completed, ...(meetingOutcome ? { meetingOutcome } : {}) },
+          : {
+              completed,
+              ...(meetingOutcome ? (isCallOutcome ? { callOutcome: meetingOutcome } : { meetingOutcome }) : {}),
+            },
     });
     const data = res.data ?? {};
     if (res.ok && completed && meetingOutcome !== "RESCHEDULED") {
