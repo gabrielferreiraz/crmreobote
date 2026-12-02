@@ -22,6 +22,7 @@ import { HomeAdministrativo } from "./home-administrativo";
 import { StaleDealsList } from "./stale-deals-list";
 import { ActionRequiredCard } from "./action-required-card";
 import { BirthdaysCard } from "./birthdays-card";
+import { MyCouponsCard } from "./my-coupons-card";
 import { getContactBirthdays } from "@/lib/birthdays";
 
 // Página renderizada no SERVIDOR (UTC) — toda data/hora exibida precisa do fuso
@@ -120,6 +121,7 @@ export default async function HomePage() {
     goalProgress,
     birthdays,
     overdueTasksCount,
+    myCouponRow,
   ] = await Promise.all([
     prisma.pipeline.findFirst({
       where: { organizationId, isDefault: true },
@@ -197,6 +199,11 @@ export default async function HomePage() {
     // FUTURAS; sem isto, justamente o que mais precisa de atenção sumia do
     // Início (auditoria 09/2026). Só a contagem: a lista inteira está na Agenda.
     prisma.task.count({ where: { organizationId, ownerId: userId, completedAt: null, dueAt: { lt: new Date() } } }),
+    // Só os cupons de quem está logado (id da sessão, nunca de parâmetro) — lidos da tabela ConsultantCoupon.
+    prisma.consultantCoupon.findUnique({
+      where: { organizationId_userId: { organizationId, userId } },
+      select: { coupons: true },
+    }),
   ]);
 
   const openKpi = dealKpis.find((row) => row.status === "OPEN");
@@ -236,13 +243,16 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 lg:text-2xl">
-          {greeting()}{firstName ? `, ${firstName}` : ""}
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-          Resumo do seu funil e das próximas atividades.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 lg:text-2xl">
+            {greeting()}{firstName ? `, ${firstName}` : ""}
+          </h1>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+            Resumo do seu funil e das próximas atividades.
+          </p>
+        </div>
+        <MyCouponsCard coupons={myCouponRow?.coupons ?? 0} />
       </div>
 
       {/* 2 colunas já a partir do celular (era 1 coluna, cards empilhados em

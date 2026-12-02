@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { TrendingUp, Sparkles, Waypoints, Trophy, PartyPopper, Crown, Cake, ChevronLeft, ChevronRight } from "lucide-react";
 import { AnimatedFire } from "@/components/animated-fire";
 // import { ReoboteLogo } from "@/components/reobote-logo"; // desligado — ver comentário de LOGO_ASPECT_RATIO mais abaixo
-import { fetchTvMetrics, fetchTvMetricsByRankingCode } from "./actions";
+import { fetchTvMetrics, fetchTvMetricsByRankingCode, fetchTvRanking } from "./actions";
+import { TvRankingScroll } from "./tv-ranking-scroll";
+import type { getTvRanking } from "@/lib/tv-dashboard";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import { getBrazilParts, brazilDateTime } from "@/lib/timezone";
 import { TvWinCelebration } from "./tv-win-celebration";
@@ -14,6 +16,15 @@ import { CountUpValue } from "@/components/count-up-value";
 import { useVisiblePoll } from "@/lib/use-visible-poll";
 
 type Metrics = Awaited<ReturnType<typeof fetchTvMetrics>>;
+type FullRanking = Awaited<ReturnType<typeof getTvRanking>>;
+
+// TV rotativa: o painel da direita alterna entre o painel normal (pódio) e o Ranking do mês
+// completo. A propaganda à esquerda e a barra de baixo não mudam.
+const PANEL_METRICS_VISIBLE_MS = 2 * 60 * 1000;
+const PANEL_RANKING_VISIBLE_MS = 3 * 60 * 1000;
+const FULL_RANKING_POLL_MS = 15_000;
+// Seta de passar manualmente: aparece com o mouse/toque/tecla e some sozinha (numa TV na parede um botão parado é sujeira).
+const PANEL_ARROW_HIDE_MS = 5000;
 type WinSale = { id: string; name: string; image: string | null; value: number };
 
 // Só o carrossel de propaganda gira sozinho — o painel de métricas mostra
@@ -132,6 +143,7 @@ export function TvView({
   initialMetrics,
   publicCode,
   rankingCode,
+  fullRanking,
 }: {
   initialMetrics: Metrics;
   /** Só quando montado a partir do link público (ver
@@ -141,6 +153,8 @@ export function TvView({
   publicCode?: string;
   /** Só na TV rotativa pública (app/tv-rotativo/[code]): a credencial é o código do RANKING, não o do painel. */
   rankingCode?: string;
+  /** TV rotativa (app/tv-rotativo/[code]): liga o rodízio painel ↔ Ranking do mês completo. Exige rankingCode. */
+  fullRanking?: FullRanking;
 }) {
   const [metrics, setMetrics] = useState<Metrics>(initialMetrics);
   // Logo: ver components/reobote-logo.tsx pro histórico (arquivo pesado,
@@ -277,6 +291,51 @@ export function TvView({
   useEffect(() => {
     lastFetchOkAt.current = Date.now();
   }, []);
+
+  // ── TV rotativa: qual conteúdo o painel da direita mostra agora ──────────
+  const rotating = !!(rankingCode && fullRanking);
+  const [rankingData, setRankingData] = useState<FullRanking | undefined>(fullRanking);
+  const [panelShowsRanking, setPanelShowsRanking] = useState(false);
+  useEffect(() => {
+    if (!rotating) return;
+    const timer = setTimeout(() => setPanelShowsRanking((v) => !v), panelShowsRanking ? PANEL_RANKING_VISIBLE_MS : PANEL_METRICS_VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [rotating, panelShowsRanking]);
+  // Passar manualmente: a seta (ou as teclas ← →) troca o conteúdo na hora; como o timer acima
+  // depende de panelShowsRanking, a contagem de 2/3 min recomeça a partir daqui.
+  const [arrowVisible, setArrowVisible] = useState(false);
+  const arrowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revealArrow = () => {
+    setArrowVisible(true);
+    if (arrowTimer.current) clearTimeout(arrowTimer.current);
+    arrowTimer.current = setTimeout(() => setArrowVisible(false), PANEL_ARROW_HIDE_MS);
+  };
+  useEffect(() => {
+    if (!rotating) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") setPanelShowsRanking((v) => !v);
+      revealArrow();
+    };
+    const onMove = () => revealArrow();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("pointerdown", onMove);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("pointerdown", onMove);
+      if (arrowTimer.current) clearTimeout(arrowTimer.current);
+    };
+  }, [rotating]);
+
+  useVisiblePoll(async () => {
+    if (!rankingCode || !fullRanking) return;
+    try {
+      setRankingData(await fetchTvRanking(rankingCode));
+    } catch (err) {
+      console.error("Failed to fetch TV ranking", err);
+    }
+  }, FULL_RANKING_POLL_MS, { immediate: false });
 
   // Auto-refresh das métricas — fetchTvMetrics não recebe organizationId
   // daqui (ver app/tv/actions.ts): a action descobre sozinha a organização
@@ -995,7 +1054,7 @@ export function TvView({
             largura fixa do painel já garante espaço de sobra — abaixo
             disso ele pode encolher de verdade pra dividir a altura com o
             painel de propaganda. */}
-        <div className="scrollbar-thin flex min-h-0 w-full flex-col overflow-y-auto min-[900px]:w-[var(--tv-panel-w)] min-[900px]:shrink-0 min-[900px]:overflow-hidden">
+        <div className="scrollbar-thin relative flex min-h-0 w-full flex-col overflow-y-auto min-[900px]:w-[var(--tv-panel-w)] min-[900px]:shrink-0 min-[900px]:overflow-hidden">
               {/* Sem container-type próprio aqui — desde a migração pro
                   contêiner único (ver components/tv-shell.tsx e o comentário
                   logo acima do `return`), logo+cards leem os MESMOS tokens
@@ -1017,7 +1076,7 @@ export function TvView({
                   coisa que muda entre start/center/evenly é ONDE a sobra de
                   espaço vai parar, nunca se os cards se separam uns dos
                   outros. */}
-              <div className="flex min-h-0 flex-1 flex-col justify-start" style={{ gap: "var(--tv-gap)" }}>
+              <div className={`flex min-h-0 flex-1 flex-col justify-start ${rotating && panelShowsRanking ? "hidden" : ""}`} style={{ gap: "var(--tv-gap)" }}>
             <div className="flex shrink-0 justify-center">
               {/* A logo NUNCA participa do carrossel abaixo (ver
                   rankingSlide) — fica fora do bloco que troca de
@@ -1270,6 +1329,30 @@ export function TvView({
               <p className="text-center text-neutral-500 text-[length:var(--tv-text-body)]">Nenhum widget habilitado.</p>
             )}
           </div>
+          {rotating && panelShowsRanking && rankingData && (
+            <GlassCard delay={0} className="flex min-h-0 flex-1 flex-col" style={{ padding: "var(--tv-card-py) var(--tv-card-px)" }}>
+              <div className="flex shrink-0 items-center justify-center gap-2" style={{ marginBottom: "calc(var(--tv-gap) * 0.6)" }}>
+                <Trophy style={{ width: "var(--tv-icon-md)", height: "var(--tv-icon-md)", color: "#eab308" }} strokeWidth={2.5} />
+                <p className="font-semibold tracking-widest text-neutral-300 uppercase text-[length:var(--tv-text-name)]">Ranking do mês</p>
+                <span className="inline-block text-neutral-500 first-letter:uppercase text-[length:var(--tv-text-body)]">· {rankingData.monthLabel}</span>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <TvRankingScroll ranking={rankingData.ranking} hideHeader />
+              </div>
+            </GlassCard>
+          )}
+          {rotating && arrowVisible && (
+            <button
+              type="button"
+              onClick={() => { setPanelShowsRanking((v) => !v); revealArrow(); }}
+              aria-label={panelShowsRanking ? "Voltar ao painel" : "Ver o ranking geral"}
+              title={panelShowsRanking ? "Voltar ao painel" : "Ver o ranking geral"}
+              className="absolute top-1/2 right-0 z-20 flex -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              style={{ width: "clamp(2rem, 3.4vmin, 3.25rem)", height: "clamp(2rem, 3.4vmin, 3.25rem)" }}
+            >
+              <ChevronRight style={{ width: "60%", height: "60%" }} strokeWidth={2.5} />
+            </button>
+          )}
         </div>
       </div>
 

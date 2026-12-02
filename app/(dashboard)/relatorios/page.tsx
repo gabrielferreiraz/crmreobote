@@ -41,6 +41,8 @@ import { normalizeDateKeyRange } from "@/lib/date-ranges";
 import { ExecutiveReportView } from "./executive-report-view";
 import { JobTitleRanking } from "./job-title-ranking";
 import { WhatsappSellerRanking } from "./whatsapp-seller-ranking";
+import { CouponsReport } from "./coupons-report";
+import { getCouponReport } from "@/lib/coupons";
 
 type ReportSearchParam = string | string[] | undefined;
 
@@ -169,6 +171,21 @@ export default async function RelatoriosPage({
         <ExecutiveReportView data={executiveData} exactValues={exactExecutiveValues} />
       </div>
     );
+  }
+
+  // Cupons: só Dono e Gerente. getCouponReport confere o papel de novo no servidor (a partir do
+  // banco, não do JWT); quem não puder cai no Comercial normal, nunca vê esta aba.
+  const isManagerRole = session!.user.role === "MANAGER";
+  if ((isOwner || isManagerRole) && viewParam === "cupons") {
+    const couponReport = await getCouponReport();
+    if (couponReport) {
+      return (
+        <div className="space-y-6">
+          <ReportTabs variant={isOwner ? "owner" : "manager"} active="cupons" />
+          <CouponsReport report={couponReport} />
+        </div>
+      );
+    }
   }
 
   if (isOwner && viewParam === "processos") {
@@ -483,6 +500,7 @@ export default async function RelatoriosPage({
     <div className="space-y-6 pb-8 sm:space-y-8">
       <div className="space-y-4">
         {isOwner && <ReportTabs active="comercial" />}
+        {isManagerRole && !orgWideAdmin && <ReportTabs variant="manager" active="comercial" />}
         {orgWideAdmin && <ReportTabs variant="administrativo" active="comercial" />}
         {/* Título em cima e a barra de filtros embaixo, em largura inteira: com
             funil + equipe + tags + período + comparação, os filtros não cabem

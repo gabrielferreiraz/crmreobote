@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Trophy, Crown } from "lucide-react";
+import { Trophy, Crown, Ticket } from "lucide-react";
 import { formatCurrencyCompact } from "@/lib/format";
 
 /** Mesmo formato que getTvRanking (lib/tv-dashboard.ts) devolve em `ranking` —
  * o valor vendido no mês vem em `total` (não `value`, que é do tipo WinSale da
  * comemoração de venda). */
-type RankingUser = { id: string; name: string; image: string | null; total: number };
+type RankingUser = { id: string; name: string; image: string | null; total: number; coupons?: number };
 
 /** Tempo parado no topo, com os 10 primeiros à vista, antes de começar a
  * descer. Pedido explícito: 30s. */
@@ -234,12 +234,25 @@ export function TvRankingScroll({ ranking, hideHeader = false }: { ranking: Rank
                     menos o valor, e a barra ganha a largura toda da linha. */}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between" style={{ gap: "calc(var(--tv-gap) * 0.6)" }}>
-                    <p
-                      className={`min-w-0 leading-tight break-words text-[length:var(--tv-text-body)] ${isGold ? "font-bold text-white" : "font-medium text-neutral-300"}`}
-                      title={user.name}
-                    >
-                      {user.name}
-                    </p>
+                    {/* Nome e cupons juntos: o selo fica colado no nome, não solto no meio da linha. */}
+                    <div className="flex min-w-0 items-center" style={{ gap: "calc(var(--tv-gap) * 0.5)" }}>
+                      <p
+                        className={`min-w-0 leading-tight break-words text-[length:var(--tv-text-body)] ${isGold ? "font-bold text-white" : "font-medium text-neutral-300"}`}
+                        title={user.name}
+                      >
+                        {user.name}
+                      </p>
+                      {!!user.coupons && (
+                        <span
+                          className="inline-flex shrink-0 items-center rounded-full border border-amber-300/40 bg-amber-300/15 font-extrabold tabular-nums text-amber-200 text-[length:var(--tv-text-body)]"
+                          style={{ gap: "calc(var(--tv-gap) * 0.3)", padding: "0.12em 0.65em" }}
+                          title={`${user.coupons} ${user.coupons === 1 ? "cupom" : "cupons"}`}
+                        >
+                          <Ticket style={{ width: "1.25em", height: "1.25em" }} strokeWidth={2.25} />
+                          {user.coupons}
+                        </span>
+                      )}
+                    </div>
                     <div
                       className="shrink-0 text-right font-extrabold tabular-nums text-[length:var(--tv-text-value-sm)]"
                       style={{ color: isGold ? GOLD : "var(--brand)" }}
