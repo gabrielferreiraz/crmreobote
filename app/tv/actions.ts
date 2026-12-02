@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
 import { requireSession } from "@/lib/require-session";
 import { requireTvLink } from "@/lib/require-tv-link";
+import { requireRole } from "@/lib/require-role";
 
 /**
  * Antes recebia `organizationId` direto do cliente (ver tv-view.tsx, que
@@ -59,4 +60,32 @@ export async function fetchTvRanking(publicCode: string) {
   const { ok, organizationId } = await requireTvLink(publicCode, ip, "RANKING");
   if (!ok || !organizationId) throw new Error("Código inválido ou revogado");
   return await getTvRanking(organizationId);
+}
+
+/**
+ * Ranking do mês pra TV ROTATIVA (app/tv-rotativo), aberta por quem está
+ * LOGADO no CRM — alterna o pódio com a lista completa. Diferente de
+ * fetchTvRanking (só por código), aqui a credencial é a sessão, e só Dono e
+ * Gerente passam: o mesmo nível de quem pode gerar o código do Ranking
+ * (ver app/api/tv-display-link/route.ts). Um consultor logado não consegue
+ * buscar a lista completa por aqui. O que fica fora de risco: a TV que cliente
+ * enxerga (/t/CÓDIGO) segue só com o pódio e não usa esta action.
+ */
+export async function fetchTvRankingLoggedIn() {
+  const access = await requireRole(["OWNER", "MANAGER"]);
+  if (!access.ok || !access.organizationId) throw new Error("Sem permissão");
+  return await getTvRanking(access.organizationId);
+}
+
+/**
+ * Métricas do painel (pódio etc.) pra TV rotativa PÚBLICA (app/tv-rotativo/
+ * [code]). A credencial é o código do tipo RANKING — o mesmo que já dá acesso à
+ * lista completa em /r/CÓDIGO —, então quem chega aqui já podia ver o ranking.
+ * O código do painel comum (DASHBOARD, a TV que cliente enxerga) NÃO serve.
+ */
+export async function fetchTvMetricsByRankingCode(rankingCode: string) {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const { ok, organizationId } = await requireTvLink(rankingCode, ip, "RANKING");
+  if (!ok || !organizationId) throw new Error("Código inválido ou revogado");
+  return await getTvMetrics(organizationId);
 }

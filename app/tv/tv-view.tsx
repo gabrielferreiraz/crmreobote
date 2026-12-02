@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { TrendingUp, Sparkles, Waypoints, Trophy, PartyPopper, Crown, Cake, ChevronLeft, ChevronRight } from "lucide-react";
 import { AnimatedFire } from "@/components/animated-fire";
 // import { ReoboteLogo } from "@/components/reobote-logo"; // desligado — ver comentário de LOGO_ASPECT_RATIO mais abaixo
-import { fetchTvMetrics } from "./actions";
+import { fetchTvMetrics, fetchTvMetricsByRankingCode } from "./actions";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import { getBrazilParts, brazilDateTime } from "@/lib/timezone";
 import { TvWinCelebration } from "./tv-win-celebration";
@@ -131,6 +131,7 @@ function formatShortDate(date: Date): string {
 export function TvView({
   initialMetrics,
   publicCode,
+  rankingCode,
 }: {
   initialMetrics: Metrics;
   /** Só quando montado a partir do link público (ver
@@ -138,6 +139,8 @@ export function TvView({
    * o polling abaixo precisa levar o código junto pra fetchTvMetrics saber
    * de qual organização buscar (ver app/tv/actions.ts). */
   publicCode?: string;
+  /** Só na TV rotativa pública (app/tv-rotativo/[code]): a credencial é o código do RANKING, não o do painel. */
+  rankingCode?: string;
 }) {
   const [metrics, setMetrics] = useState<Metrics>(initialMetrics);
   // Logo: ver components/reobote-logo.tsx pro histórico (arquivo pesado,
@@ -284,7 +287,7 @@ export function TvView({
   // sozinho, sem precisar de nenhuma lógica extra pra "esconder" nada.
   useVisiblePoll(async () => {
     try {
-      const updated = await fetchTvMetrics(publicCode);
+      const updated = await (rankingCode ? fetchTvMetricsByRankingCode(rankingCode) : fetchTvMetrics(publicCode));
       // Checa deploy novo ANTES de qualquer outra coisa — se mudou, só
       // recarrega e para por aqui; não faz sentido atualizar state pra
       // uma tela que já vai ser substituída pelo reload no instante

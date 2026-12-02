@@ -55,7 +55,10 @@ const AUTH_ONLY_PATHS = ["/login", "/register"];
 // logado no CRM no mesmo navegador (a sessão passava escondida pra essa
 // requisição também). Relatado como "a logo não aparece só na TV" antes de
 // se descobrir a causa.
-const PUBLIC_PATHS = ["/docs", "/t/", "/r/", "/c/", "/partner-logos/", "/card-defaults/", "/images/"];
+// "/tv-rotativo/" (com barra) é a TV que alterna pódio e ranking completo, aberta por
+// código do tipo RANKING (app/tv-rotativo/[code]/page.tsx). Sem a barra no fim, a versão
+// de quem está logado ("/tv-rotativo") continua exigindo login.
+const PUBLIC_PATHS = ["/docs", "/t/", "/r/", "/tv-rotativo/", "/c/", "/partner-logos/", "/card-defaults/", "/images/"];
 
 export const authConfig = {
   trustHost: true,

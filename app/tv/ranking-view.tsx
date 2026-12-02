@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCw, Trophy } from "lucide-react";
-import { fetchTvRanking } from "./actions";
+import { fetchTvRanking, fetchTvRankingLoggedIn } from "./actions";
 import { TvClock } from "./tv-clock";
 import { TvRankingScroll } from "./tv-ranking-scroll";
 import { getBrazilParts } from "@/lib/timezone";
@@ -49,7 +49,8 @@ export function TvRankingView({
   publicCode,
 }: {
   initialData: RankingData;
-  publicCode: string;
+  /** Sem código = TV rotativa de quem está logado (ver fetchTvRankingLoggedIn). */
+  publicCode?: string;
 }) {
   const [data, setData] = useState<RankingData>(initialData);
   // Aviso discreto (ponto âmbar no relógio) quando ~45s de tentativas
@@ -69,7 +70,7 @@ export function TvRankingView({
 
   useVisiblePoll(async () => {
     try {
-      const updated = await fetchTvRanking(publicCode);
+      const updated = await (publicCode ? fetchTvRanking(publicCode) : fetchTvRankingLoggedIn());
       if (updated.serverInstanceId !== serverInstanceIdRef.current) {
         window.location.reload();
         return;
