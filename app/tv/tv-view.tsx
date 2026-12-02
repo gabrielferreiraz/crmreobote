@@ -23,6 +23,8 @@ type FullRanking = Awaited<ReturnType<typeof getTvRanking>>;
 const PANEL_METRICS_VISIBLE_MS = 2 * 60 * 1000;
 const PANEL_RANKING_VISIBLE_MS = 3 * 60 * 1000;
 const FULL_RANKING_POLL_MS = 15_000;
+// Seta de passar manualmente: aparece com o mouse/toque/tecla e some sozinha (numa TV na parede um botão parado é sujeira).
+const PANEL_ARROW_HIDE_MS = 5000;
 type WinSale = { id: string; name: string; image: string | null; value: number };
 
 // Só o carrossel de propaganda gira sozinho — o painel de métricas mostra
@@ -299,6 +301,33 @@ export function TvView({
     const timer = setTimeout(() => setPanelShowsRanking((v) => !v), panelShowsRanking ? PANEL_RANKING_VISIBLE_MS : PANEL_METRICS_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [rotating, panelShowsRanking]);
+  // Passar manualmente: a seta (ou as teclas ← →) troca o conteúdo na hora; como o timer acima
+  // depende de panelShowsRanking, a contagem de 2/3 min recomeça a partir daqui.
+  const [arrowVisible, setArrowVisible] = useState(false);
+  const arrowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revealArrow = () => {
+    setArrowVisible(true);
+    if (arrowTimer.current) clearTimeout(arrowTimer.current);
+    arrowTimer.current = setTimeout(() => setArrowVisible(false), PANEL_ARROW_HIDE_MS);
+  };
+  useEffect(() => {
+    if (!rotating) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") setPanelShowsRanking((v) => !v);
+      revealArrow();
+    };
+    const onMove = () => revealArrow();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("pointerdown", onMove);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("pointerdown", onMove);
+      if (arrowTimer.current) clearTimeout(arrowTimer.current);
+    };
+  }, [rotating]);
+
   useVisiblePoll(async () => {
     if (!rankingCode || !fullRanking) return;
     try {
@@ -1025,7 +1054,7 @@ export function TvView({
             largura fixa do painel já garante espaço de sobra — abaixo
             disso ele pode encolher de verdade pra dividir a altura com o
             painel de propaganda. */}
-        <div className="scrollbar-thin flex min-h-0 w-full flex-col overflow-y-auto min-[900px]:w-[var(--tv-panel-w)] min-[900px]:shrink-0 min-[900px]:overflow-hidden">
+        <div className="scrollbar-thin relative flex min-h-0 w-full flex-col overflow-y-auto min-[900px]:w-[var(--tv-panel-w)] min-[900px]:shrink-0 min-[900px]:overflow-hidden">
               {/* Sem container-type próprio aqui — desde a migração pro
                   contêiner único (ver components/tv-shell.tsx e o comentário
                   logo acima do `return`), logo+cards leem os MESMOS tokens
@@ -1311,6 +1340,18 @@ export function TvView({
                 <TvRankingScroll ranking={rankingData.ranking} hideHeader />
               </div>
             </GlassCard>
+          )}
+          {rotating && arrowVisible && (
+            <button
+              type="button"
+              onClick={() => { setPanelShowsRanking((v) => !v); revealArrow(); }}
+              aria-label={panelShowsRanking ? "Voltar ao painel" : "Ver o ranking geral"}
+              title={panelShowsRanking ? "Voltar ao painel" : "Ver o ranking geral"}
+              className="absolute top-1/2 right-0 z-20 flex -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              style={{ width: "clamp(2rem, 3.4vmin, 3.25rem)", height: "clamp(2rem, 3.4vmin, 3.25rem)" }}
+            >
+              <ChevronRight style={{ width: "60%", height: "60%" }} strokeWidth={2.5} />
+            </button>
           )}
         </div>
       </div>
