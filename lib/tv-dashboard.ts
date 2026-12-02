@@ -6,6 +6,7 @@ import { SERVER_INSTANCE_ID } from "@/lib/server-instance";
 import { getGoalExcludedOwnerIds } from "@/lib/goals/suggestion";
 import { parseTvBirthdaySlide } from "@/lib/tv-birthday";
 import { wonValueByPerson } from "@/lib/deals/split";
+import { getCouponsByUser } from "@/lib/coupons";
 
 export async function getTvConfig(organizationId: string) {
   try {
@@ -456,7 +457,13 @@ export async function getTvRanking(organizationId: string) {
       // Mesmo motivo de resolveAvatarUrlMap em getTvMetrics: `image` pode ser
       // uma chave privada do R2 que precisa virar URL assinada.
       const avatarMap = await resolveAvatarUrlMap(rankingRaw.map((r) => r.image));
-      const ranking = rankingRaw.map((r) => ({ ...r, image: r.image ? (avatarMap.get(r.image) ?? null) : null }));
+      // Cupons de cada um, lidos da tabela ConsultantCoupon (ver lib/coupons.ts) — a mesma fonte do relatório e do Início.
+      const couponsByUser = await getCouponsByUser(organizationId, rankingRaw.map((r) => r.id));
+      const ranking = rankingRaw.map((r) => ({
+        ...r,
+        image: r.image ? (avatarMap.get(r.image) ?? null) : null,
+        coupons: couponsByUser.get(r.id) ?? 0,
+      }));
 
       // Detecção de deploy novo pela TV — ver lib/server-instance.ts.
       return { ranking, monthLabel, serverInstanceId: SERVER_INSTANCE_ID };

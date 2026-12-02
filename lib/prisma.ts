@@ -1,6 +1,7 @@
 import { PrismaClient } from "@/app/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { GLOBAL_OMIT } from "@/lib/prisma-omit";
+import { isCouponRelevantWrite } from "@/lib/coupon-triggers";
 import {
   getCurrentOrganizationId,
   getCurrentUserId,
@@ -95,7 +96,7 @@ function withTenantRls(client: BaseClient) {
     name: "tenant-rls",
     query: {
       $allModels: {
-        async $allOperations({ args, query }) {
+        async $allOperations({ model, operation, args, query }) {
           const organizationId = getCurrentOrganizationId();
           const userId = getCurrentUserId();
           const instanceName = getCurrentInstanceName();
@@ -146,6 +147,11 @@ function withTenantRls(client: BaseClient) {
             ],
             { maxWait: 10_000, timeout: 15_000 },
           );
+          // Venda/divisão de venda mexida: os cupons dos consultores podem ter mudado (ver lib/coupons.ts).
+          // Só agenda (com atraso e junta várias); não espera nem pode falhar esta operação.
+          if (organizationId && isCouponRelevantWrite(model, operation, args)) {
+            void import("@/lib/coupons").then((m) => m.scheduleCouponSync(organizationId)).catch(() => {});
+          }
           return result;
         },
       },

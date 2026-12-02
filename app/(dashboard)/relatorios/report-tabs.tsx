@@ -7,6 +7,13 @@ const OWNER_TABS = [
   { key: "executivo", label: "Executivo" },
   { key: "facebook", label: "Facebook" },
   { key: "processos", label: "Processos" },
+  { key: "cupons", label: "Cupons" },
+] as const;
+
+// Gerente: o Comercial dele e os Cupons (as outras abas são só do Dono).
+const MANAGER_TABS = [
+  { key: "comercial", label: "Comercial" },
+  { key: "cupons", label: "Cupons" },
 ] as const;
 
 // Administrativo: o relatório dele (processos e pós-venda) abre primeiro; o Comercial é a segunda aba.
@@ -15,7 +22,7 @@ const ADMINISTRATIVO_TABS = [
   { key: "comercial", label: "Comercial" },
 ] as const;
 
-type TabKey = "comercial" | "executivo" | "facebook" | "processos" | "administrativo";
+type TabKey = "comercial" | "executivo" | "facebook" | "processos" | "administrativo" | "cupons";
 
 /**
  * Alternância entre as visões de relatório — só aparece pro Dono (ver
@@ -24,12 +31,12 @@ type TabKey = "comercial" | "executivo" | "facebook" | "processos" | "administra
  * cai direto no relatório de processos, sem aba). Muda a URL (?view=), a
  * página (Server Component) decide o que renderizar.
  */
-export function ReportTabs({ active, variant = "owner" }: { active: TabKey; variant?: "owner" | "administrativo" }) {
+export function ReportTabs({ active, variant = "owner" }: { active: TabKey; variant?: "owner" | "manager" | "administrativo" }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const tabs = variant === "administrativo" ? ADMINISTRATIVO_TABS : OWNER_TABS;
+  const tabs = variant === "administrativo" ? ADMINISTRATIVO_TABS : variant === "manager" ? MANAGER_TABS : OWNER_TABS;
   // A aba que abre sozinha não precisa de ?view= na URL.
   const defaultKey = variant === "administrativo" ? "administrativo" : "comercial";
 

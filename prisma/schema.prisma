@@ -115,6 +115,7 @@ model Organization {
   servopaWorkerPairings  ServopaWorkerPairing[]
   servopaCampaigns       ServopaCampaign[]
   lista50Configs         Lista50Config[]
+  consultantCoupons      ConsultantCoupon[]
   sheets                 Sheet[]
   sheetColumns           SheetColumn[]
   sheetRows              SheetRow[]
@@ -191,6 +192,7 @@ model User {
   birthDate     DateTime? @db.Date
 
   accounts                    Account[]
+  consultantCoupons           ConsultantCoupon[]
   sessions                    Session[]
   orgs                        OrganizationUser[]
   dealsOwned                  Deal[]
@@ -1890,6 +1892,29 @@ model Lista50Config {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }
 
+
+// ─── Cupons de participação dos consultores ────────────────────────────────
+//
+// Uma linha por consultor por organização. É um RESULTADO derivado das vendas
+// ganhas (Deal WON, as mesmas do Ranking): nunca se edita à mão. Quem grava é
+// lib/coupons.ts (syncConsultantCoupons / syncOrganizationCoupons), disparado
+// quando um negócio ou uma divisão de negócio muda — abrir uma página não grava.
+model ConsultantCoupon {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  /// Volume de vendas ganhas que entrou na conta (desde COUPON_START_DATE).
+  totalSales     Decimal  @default(0) @db.Decimal(14, 2)
+  coupons        Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, coupons])
+}
 
 // ─── Cargos (lista editável, alimenta o Select de "Cargo" do contato)
 // ──────────────────────────────────────────────────────────────────
