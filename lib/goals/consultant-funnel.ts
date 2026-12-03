@@ -2,6 +2,17 @@ import { prisma } from "@/lib/prisma";
 import { getDealScope } from "@/lib/team-scope";
 import { brazilStartOfMonth, getBrazilParts, businessDaysInMonth } from "@/lib/timezone";
 import { computeExpectationFunnel, type ExpectationFunnel } from "@/lib/goals/funnel-calc";
+import type { ConsultantFunnelEntry, RealFunnelCounts } from "@/lib/goals/funnel-aggregate";
+
+// Tipos e soma vivem em funnel-aggregate.ts (seguro para o navegador); este
+// arquivo importa o Prisma, então componente "use client" importa de lá.
+export {
+  aggregateFunnelEntries,
+  type ConsultantFunnelEntry,
+  type FunnelAggregate,
+  type FunnelTotals,
+  type RealFunnelCounts,
+} from "@/lib/goals/funnel-aggregate";
 
 /**
  * Consultores E líderes (role MEMBER ou SUPERVISOR) que quem pede PODE
@@ -43,13 +54,6 @@ export async function isConsultantInScope(
   const consultants = await getManagedConsultants(organizationId, actorUserId, actorRole);
   return consultants.some((c) => c.id === consultantUserId);
 }
-
-export type RealFunnelCounts = {
-  sales: number;
-  hotDeals: number;
-  visits: number;
-  calls: number;
-};
 
 /**
  * Ticket médio HISTÓRICO do consultor (média de `value` de todas as vendas
@@ -110,21 +114,6 @@ export async function getRealFunnelCounts(organizationId: string, consultantUser
 
   return { sales, hotDeals, visits, calls };
 }
-
-export type ConsultantFunnelEntry = {
-  consultant: { id: string; name: string };
-  goal: { targetValue: number; averageTicket: number } | null;
-  expectation: ExpectationFunnel | null;
-  real: RealFunnelCounts;
-  /** Dias úteis EFETIVOS do mês (já considerando o ajuste manual, se houver) — a tela usa isso pra alternar "por mês"/"por dia útil" em QUALQUER etapa (ver ConsultantFunnelDisplay), não só ligações. */
-  businessDays: number;
-  /** O calendário puro (segunda a sexta), sem ajuste nenhum — a tela mostra isso como "o padrão seria X" e usa como valor inicial do campo editável quando ainda não há ajuste salvo. */
-  calendarBusinessDays: number;
-  /** null = sem ajuste manual (usa o calendário). Só vem preenchido quando alguém digitou um valor diferente (férias) — ver Activity.callOutcome-style de não confundir "nunca ajustado" com "ajustado pro mesmo valor". */
-  businessDaysOverride: number | null;
-  /** Ticket médio histórico (todas as vendas ganhas, sem filtro de mês) — sugestão pra tela, nunca usada no cálculo sozinha. null = sem venda com valor ainda. */
-  overallAverageTicket: number | null;
-};
 
 function effectiveBusinessDays(calendarDays: number, override: number | null | undefined): number {
   return override ?? calendarDays;
@@ -248,52 +237,6 @@ export async function setConsultantFunnelGoals(
       }),
     ),
   );
-}
-
-export type FunnelTotals = {
-  calls: number;
-  visits: number;
-  hotDeals: number;
-  sales: number;
-};
-
-export type FunnelAggregate = {
-  totalTargetValue: number;
-  consultantsWithGoal: number;
-  totalConsultants: number;
-  callsPerDayTotal: number;
-  expectation: FunnelTotals;
-  real: FunnelTotals;
-};
-
-/**
- * Soma TODOS os consultores (e líderes) de uma lista de `ConsultantFunnelEntry`
- * já no escopo de quem pede — usada tanto por Equipes (edição) quanto por
- * Relatórios (só leitura), pra nunca ter duas contas divergentes do mesmo
- * "total de todas as equipes juntas". Só entra na soma quem TEM meta+expectativa
- * definida pra este mês (`totalConsultants` continua contando todo mundo, com ou sem meta).
- */
-export function aggregateFunnelEntries(entries: ConsultantFunnelEntry[]): FunnelAggregate {
-  const withGoal = entries.filter((e) => e.goal && e.expectation);
-  const sum = (pick: (e: ConsultantFunnelEntry) => number) => withGoal.reduce((total, e) => total + pick(e), 0);
-  return {
-    totalTargetValue: sum((e) => e.goal!.targetValue),
-    consultantsWithGoal: withGoal.length,
-    totalConsultants: entries.length,
-    callsPerDayTotal: sum((e) => e.expectation!.callsPerDay),
-    expectation: {
-      calls: sum((e) => e.expectation!.calls),
-      visits: sum((e) => e.expectation!.visits),
-      hotDeals: sum((e) => e.expectation!.hotDeals),
-      sales: sum((e) => e.expectation!.sales),
-    },
-    real: {
-      calls: sum((e) => e.real.calls),
-      visits: sum((e) => e.real.visits),
-      hotDeals: sum((e) => e.real.hotDeals),
-      sales: sum((e) => e.real.sales),
-    },
-  };
 }
 
 /**

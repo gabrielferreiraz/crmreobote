@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { BarChart3 } from "lucide-react";
 import { ExpectationFunnel } from "@/components/charts/expectation-funnel";
 import { formatCurrency } from "@/lib/format";
-import type { FunnelTotals } from "@/lib/goals/consultant-funnel";
+import type { FunnelTotals } from "@/lib/goals/funnel-aggregate";
 
 export type { FunnelTotals };
 

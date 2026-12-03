@@ -5,7 +5,7 @@ import { Phone } from "lucide-react";
 import { ExpectationFunnel } from "@/components/charts/expectation-funnel";
 import { formatCurrency } from "@/lib/format";
 import type { ExpectationFunnel as ExpectationFunnelData } from "@/lib/goals/funnel-calc";
-import type { RealFunnelCounts } from "@/lib/goals/consultant-funnel";
+import type { RealFunnelCounts } from "@/lib/goals/funnel-aggregate";
 
 /**
  * Funil de Expectativa x Real, lado a lado — cada um é um triângulo de

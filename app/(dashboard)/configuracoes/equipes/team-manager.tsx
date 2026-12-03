@@ -15,7 +15,7 @@ import { TeamFunnelSummary } from "@/components/team-funnel-summary";
 import { requestJson } from "@/lib/client-request";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import type { ExpectationFunnel } from "@/lib/goals/funnel-calc";
-import { aggregateFunnelEntries, type RealFunnelCounts } from "@/lib/goals/consultant-funnel";
+import { aggregateFunnelEntries, type RealFunnelCounts } from "@/lib/goals/funnel-aggregate";
 
 type FunnelEntry = {
   consultant: { id: string; name: string };
