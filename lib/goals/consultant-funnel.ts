@@ -100,9 +100,17 @@ export type ConsultantFunnelEntry = {
   goal: { targetValue: number; averageTicket: number } | null;
   expectation: ExpectationFunnel | null;
   real: RealFunnelCounts;
-  /** Dias úteis do mês corrente — a tela usa isso pra alternar "por mês"/"por dia útil" em QUALQUER etapa (ver ConsultantFunnelDisplay), não só ligações. */
+  /** Dias úteis EFETIVOS do mês (já considerando o ajuste manual, se houver) — a tela usa isso pra alternar "por mês"/"por dia útil" em QUALQUER etapa (ver ConsultantFunnelDisplay), não só ligações. */
   businessDays: number;
+  /** O calendário puro (segunda a sexta), sem ajuste nenhum — a tela mostra isso como "o padrão seria X" e usa como valor inicial do campo editável quando ainda não há ajuste salvo. */
+  calendarBusinessDays: number;
+  /** null = sem ajuste manual (usa o calendário). Só vem preenchido quando alguém digitou um valor diferente (férias) — ver Activity.callOutcome-style de não confundir "nunca ajustado" com "ajustado pro mesmo valor". */
+  businessDaysOverride: number | null;
 };
+
+function effectiveBusinessDays(calendarDays: number, override: number | null | undefined): number {
+  return override ?? calendarDays;
+}
 
 /** Monta a listagem completa (meta + funil de expectativa + funil real) pra todos os consultores no escopo de quem pede — usado pela aba de Relatórios. */
 export async function listConsultantFunnels(
@@ -114,7 +122,7 @@ export async function listConsultantFunnels(
   if (consultants.length === 0) return [];
 
   const { year, month } = getBrazilParts(new Date());
-  const businessDays = businessDaysInMonth(year, month + 1);
+  const calendarBusinessDays = businessDaysInMonth(year, month + 1);
 
   const goals = await prisma.consultantFunnelGoal.findMany({
     where: { organizationId, userId: { in: consultants.map((c) => c.id) }, year, month: month + 1 },
@@ -125,6 +133,7 @@ export async function listConsultantFunnels(
     consultants.map(async (consultant) => {
       const goal = goalByUserId.get(consultant.id) ?? null;
       const real = await getRealFunnelCounts(organizationId, consultant.id);
+      const businessDays = effectiveBusinessDays(calendarBusinessDays, goal?.businessDaysOverride);
       const expectation = goal
         ? computeExpectationFunnel(Number(goal.targetValue), Number(goal.averageTicket), businessDays)
         : null;
@@ -134,6 +143,8 @@ export async function listConsultantFunnels(
         expectation,
         real,
         businessDays,
+        calendarBusinessDays,
+        businessDaysOverride: goal?.businessDaysOverride ?? null,
       };
     }),
   );
@@ -148,9 +159,11 @@ export async function getOwnConsultantFunnel(
   expectation: ExpectationFunnel | null;
   real: RealFunnelCounts;
   businessDays: number;
+  calendarBusinessDays: number;
+  businessDaysOverride: number | null;
 }> {
   const { year, month } = getBrazilParts(new Date());
-  const businessDays = businessDaysInMonth(year, month + 1);
+  const calendarBusinessDays = businessDaysInMonth(year, month + 1);
 
   const [goal, real] = await Promise.all([
     prisma.consultantFunnelGoal.findUnique({
@@ -159,30 +172,54 @@ export async function getOwnConsultantFunnel(
     getRealFunnelCounts(organizationId, userId),
   ]);
 
+  const businessDays = effectiveBusinessDays(calendarBusinessDays, goal?.businessDaysOverride);
   const expectation = goal ? computeExpectationFunnel(Number(goal.targetValue), Number(goal.averageTicket), businessDays) : null;
   return {
     goal: goal ? { targetValue: Number(goal.targetValue), averageTicket: Number(goal.averageTicket) } : null,
     expectation,
     real,
     businessDays,
+    calendarBusinessDays,
+    businessDaysOverride: goal?.businessDaysOverride ?? null,
   };
 }
 
-/** Upsert em lote (um ou vários consultores de uma vez) — quem chama já confere isConsultantInScope pra CADA userId antes. */
+/**
+ * Upsert em lote (um ou vários consultores de uma vez) — quem chama já
+ * confere isConsultantInScope pra CADA userId antes. `businessDaysOverride`
+ * é opcional: `undefined` não mexe no valor atual (ex.: aplicar em lote só
+ * valor+ticket, sem tocar no ajuste de dias úteis de ninguém); `null` limpa
+ * o ajuste (volta a usar o calendário); um número fixa o ajuste.
+ */
 export async function setConsultantFunnelGoals(
   organizationId: string,
   updatedById: string,
   userIds: string[],
   targetValue: number,
   averageTicket: number,
+  businessDaysOverride?: number | null,
 ): Promise<void> {
   const { year, month } = getBrazilParts(new Date());
   await prisma.$transaction(
     userIds.map((userId) =>
       prisma.consultantFunnelGoal.upsert({
         where: { organizationId_userId_year_month: { organizationId, userId, year, month: month + 1 } },
-        create: { organizationId, userId, year, month: month + 1, targetValue, averageTicket, updatedById },
-        update: { targetValue, averageTicket, updatedById },
+        create: {
+          organizationId,
+          userId,
+          year,
+          month: month + 1,
+          targetValue,
+          averageTicket,
+          updatedById,
+          businessDaysOverride: businessDaysOverride ?? null,
+        },
+        update: {
+          targetValue,
+          averageTicket,
+          updatedById,
+          ...(businessDaysOverride !== undefined ? { businessDaysOverride } : {}),
+        },
       }),
     ),
   );

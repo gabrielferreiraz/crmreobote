@@ -543,7 +543,7 @@ export default async function RelatoriosPage({
             </FilterGroup>
             <FilterGroup label="Filtrar por">
               <PipelineFilter pipelines={pipelines.map((p) => ({ id: p.id, name: p.name }))} />
-              {!isPersonalView && (
+              {!isMember && (
                 <TeamOwnerFilter teams={teamFilterOptions} members={memberFilterOptions} currentUserId={userId} multiple />
               )}
               <TagsFilter />

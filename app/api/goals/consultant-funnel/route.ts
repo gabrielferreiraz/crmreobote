@@ -32,10 +32,12 @@ export async function GET() {
 export async function PUT(req: Request) {
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { userIds, targetValue, averageTicket } = body as {
+  const { userIds, targetValue, averageTicket, businessDaysOverride } = body as {
     userIds?: unknown;
     targetValue?: number;
     averageTicket?: number;
+    /** undefined = não mexe no ajuste atual; null = limpa (volta ao calendário); número = fixa. */
+    businessDaysOverride?: number | null;
   };
 
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR"]);
@@ -50,6 +52,13 @@ export async function PUT(req: Request) {
   if (typeof averageTicket !== "number" || !Number.isFinite(averageTicket) || averageTicket <= 0) {
     return NextResponse.json({ error: "Ticket médio inválido" }, { status: 400 });
   }
+  if (
+    businessDaysOverride !== undefined &&
+    businessDaysOverride !== null &&
+    (typeof businessDaysOverride !== "number" || !Number.isInteger(businessDaysOverride) || businessDaysOverride < 0 || businessDaysOverride > 31)
+  ) {
+    return NextResponse.json({ error: "Dias úteis inválido" }, { status: 400 });
+  }
 
   return runWithTenant(access.organizationId, async () => {
     for (const userId of userIds as string[]) {
@@ -59,7 +68,14 @@ export async function PUT(req: Request) {
       }
     }
 
-    await setConsultantFunnelGoals(access.organizationId, access.userId, userIds as string[], targetValue, averageTicket);
+    await setConsultantFunnelGoals(
+      access.organizationId,
+      access.userId,
+      userIds as string[],
+      targetValue,
+      averageTicket,
+      businessDaysOverride,
+    );
 
     return NextResponse.json({ ok: true });
   });

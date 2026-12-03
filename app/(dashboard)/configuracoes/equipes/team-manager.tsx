@@ -23,6 +23,8 @@ type FunnelEntry = {
   expectation: ExpectationFunnel | null;
   real: RealFunnelCounts;
   businessDays: number;
+  calendarBusinessDays: number;
+  businessDaysOverride: number | null;
 };
 
 type MemberInfo = {
@@ -504,6 +506,10 @@ function GoalDialog({
 }) {
   const [targetValue, setTargetValue] = useState(entry?.goal ? String(entry.goal.targetValue) : "");
   const [averageTicket, setAverageTicket] = useState(entry?.goal ? String(entry.goal.averageTicket) : "");
+  // Pré-preenchido com o valor EFETIVO (já considera um ajuste salvo
+  // anteriormente, se houver) — editável livremente; o calendário puro
+  // (`entry.calendarBusinessDays`) só aparece como dica ao lado.
+  const [businessDaysInput, setBusinessDaysInput] = useState(String(entry?.businessDays ?? 22));
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -511,14 +517,33 @@ function GoalDialog({
 
   const parsedValue = targetValue ? Number(targetValue) : NaN;
   const parsedTicket = averageTicket ? Number(averageTicket) : NaN;
-  const canSave = Number.isFinite(parsedValue) && parsedValue > 0 && Number.isFinite(parsedTicket) && parsedTicket > 0;
+  const parsedBusinessDays = businessDaysInput ? Number(businessDaysInput) : NaN;
+  const canSave =
+    Number.isFinite(parsedValue) &&
+    parsedValue > 0 &&
+    Number.isFinite(parsedTicket) &&
+    parsedTicket > 0 &&
+    Number.isInteger(parsedBusinessDays) &&
+    parsedBusinessDays >= 0 &&
+    parsedBusinessDays <= 31;
+  const calendarBusinessDays = entry?.calendarBusinessDays ?? 22;
+  // Só manda o ajuste pro servidor quando é DE FATO diferente do calendário
+  // — digitar de volta o mesmo número do calendário (ex.: depois de uma
+  // férias, "limpar" manualmente) já limpa o ajuste salvo sozinho, sem
+  // precisar de um botão separado pra isso.
+  const businessDaysOverrideToSave = parsedBusinessDays === calendarBusinessDays ? null : parsedBusinessDays;
 
   async function save() {
     setSaving(true);
     setError(null);
     const res = await requestJson("/api/goals/consultant-funnel", {
       method: "PUT",
-      json: { userIds: [userId], targetValue: parsedValue, averageTicket: parsedTicket },
+      json: {
+        userIds: [userId],
+        targetValue: parsedValue,
+        averageTicket: parsedTicket,
+        businessDaysOverride: businessDaysOverrideToSave,
+      },
     });
     setSaving(false);
     if (!res.ok) {
@@ -578,6 +603,40 @@ function GoalDialog({
           Salvar
         </button>
       </div>
+
+      {/* Editável — pedido explícito: consultor de férias (ou a empresa
+          inteira) tem menos dias úteis de verdade naquele mês do que o
+          calendário sozinho calcularia. Digitar de volta o valor do
+          calendário volta pro automático sozinho (ver businessDaysOverrideToSave acima). */}
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div className="space-y-1">
+          <label className="field-label">Dias úteis do mês (editável)</label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={31}
+            value={businessDaysInput}
+            onChange={(e) => setBusinessDaysInput(e.target.value)}
+            className="field-input w-28"
+          />
+        </div>
+        <p className="pb-2 text-xs text-neutral-400 dark:text-neutral-500">
+          O calendário normal (segunda a sexta) deste mês é {calendarBusinessDays}
+          {entry?.businessDaysOverride != null ? " — ajustado manualmente" : ""}. Reduza aqui se o consultor (ou a empresa
+          inteira) vai tirar férias neste mês.
+        </p>
+        {businessDaysInput !== String(calendarBusinessDays) && (
+          <button
+            type="button"
+            onClick={() => setBusinessDaysInput(String(calendarBusinessDays))}
+            className="pb-2 text-xs font-medium text-neutral-500 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-700 dark:text-neutral-400 dark:decoration-neutral-600 dark:hover:text-neutral-200"
+          >
+            Usar automático ({calendarBusinessDays})
+          </button>
+        )}
+      </div>
+
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         {/* Só faz sentido quando JÁ existe meta salva pra este mês — limpar

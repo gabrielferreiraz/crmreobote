@@ -134,6 +134,7 @@ export function ContactsTable({
   initialTotalCount,
   isOwner,
   isManager,
+  canFilterByConsultant,
   sources,
   jobTitles,
   availableTags,
@@ -146,6 +147,8 @@ export function ContactsTable({
   initialTotalCount: number;
   isOwner: boolean;
   isManager: boolean;
+  /** Filtro "Todos os consultores": todo papel que não é Consultor (Supervisor inclusive). */
+  canFilterByConsultant: boolean;
   sources: { id: string; label: string }[];
   jobTitles: { id: string; label: string }[];
   /** Todas as tags já usadas na organização (ver getDistinctContactTags) —
@@ -950,7 +953,7 @@ export function ContactsTable({
             className="field-input w-full py-1.5 pl-8 text-sm"
           />
         </div>
-        {isManager && (
+        {canFilterByConsultant && (
           <Select
             value={responsavelFilter}
             onChange={(value) => {

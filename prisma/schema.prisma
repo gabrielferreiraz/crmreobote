@@ -1609,6 +1609,14 @@ model ConsultantFunnelGoal {
   month          Int // 1-12
   targetValue    Decimal  @db.Decimal(14, 2)
   averageTicket  Decimal  @db.Decimal(14, 2)
+  // Dias úteis do mês, só pra ESTE consultor — null (padrão) usa o calendário
+  // normal (segunda a sexta, lib/timezone.ts businessDaysInMonth). Só
+  // preenchido quando alguém ajusta manualmente (consultor de férias uma
+  // semana, ou a empresa inteira fechando) — por isso é POR CONSULTOR, não
+  // um valor só pra organização: dá pra ajustar um só sem mexer na meta de
+  // ninguém mais, e também dá pra aplicar o mesmo valor reduzido em vários
+  // de uma vez quando é a empresa toda de férias.
+  businessDaysOverride Int?
   updatedAt      DateTime @updatedAt
   createdAt      DateTime @default(now())
   // Quem definiu/alterou por último (Supervisor/Gerente/Dono) — nunca o

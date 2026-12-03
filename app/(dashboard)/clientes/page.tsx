@@ -72,6 +72,7 @@ export default async function ClientesPage() {
         initialTotalCount={totalCount}
         isOwner={isOwner}
         isManager={isManager}
+        canFilterByConsultant={!isMember}
         sources={sources}
         jobTitles={jobTitles}
         availableTags={availableTags}
