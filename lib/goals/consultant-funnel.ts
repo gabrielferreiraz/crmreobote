@@ -4,13 +4,15 @@ import { brazilStartOfMonth, getBrazilParts, businessDaysInMonth } from "@/lib/t
 import { computeExpectationFunnel, type ExpectationFunnel } from "@/lib/goals/funnel-calc";
 
 /**
- * Consultores (role MEMBER) que quem pede PODE definir/ver a meta — usa o
- * mesmo escopo de "quem gerencia quem" já pronto em getDealScope (Supervisor
- * = time dele via Team.leaderId; Gerente = times dele + sem-time; Dono =
- * todo mundo). Filtra pra só MEMBER porque a meta é especificamente do
- * consultor — Supervisor/Gerente/Dono não recebem meta de funil própria
- * aqui (diferente de MonthlyGoal, que é um valor só, da organização
- * inteira).
+ * Consultores E líderes (role MEMBER ou SUPERVISOR) que quem pede PODE
+ * definir/ver a meta — usa o mesmo escopo de "quem gerencia quem" já pronto
+ * em getDealScope (Supervisor = time dele via Team.leaderId; Gerente =
+ * times dele + sem-time; Dono = todo mundo). O Líder (Supervisor) passa a
+ * ter meta própria também — pedido explícito do usuário: ele continua
+ * vendendo, só que além de liderar — mas Gerente/Dono continuam de fora
+ * (nunca entram no escopo deles mesmos como "consultor gerenciado" aqui,
+ * só como ATOR que gerencia outros; MonthlyGoal, separado, já cobre meta
+ * de organização inteira pra quem quiser).
  */
 export async function getManagedConsultants(
   organizationId: string,
@@ -21,7 +23,7 @@ export async function getManagedConsultants(
   const members = await prisma.organizationUser.findMany({
     where: {
       organizationId,
-      role: "MEMBER",
+      role: { in: ["MEMBER", "SUPERVISOR"] },
       active: true,
       ...(scope.type === "owners" ? { userId: { in: scope.ownerIds } } : {}),
     },
@@ -184,4 +186,19 @@ export async function setConsultantFunnelGoals(
       }),
     ),
   );
+}
+
+/**
+ * Limpa a meta do mês corrente de um ou vários consultores de uma vez —
+ * pedido explícito do usuário: às vezes o Supervisor quer "deixar limpo,
+ * sem meta nenhuma" em vez de digitar outro valor (ex.: consultor saiu de
+ * férias). `deleteMany` é idempotente (não dar erro se já não existia meta
+ * nenhuma — "limpar o que já está limpo" nunca deveria falhar). Mesma regra
+ * de sempre: quem chama já confere isConsultantInScope pra CADA userId antes.
+ */
+export async function clearConsultantFunnelGoals(organizationId: string, userIds: string[]): Promise<void> {
+  const { year, month } = getBrazilParts(new Date());
+  await prisma.consultantFunnelGoal.deleteMany({
+    where: { organizationId, userId: { in: userIds }, year, month: month + 1 },
+  });
 }

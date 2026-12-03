@@ -129,7 +129,9 @@ export function ConsultantFunnelDisplay({
         <div className="min-w-0">
           <p className="text-2xl leading-none font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
             {expectation.callsPerDay}
-            <span className="ml-1.5 text-sm font-medium text-neutral-500 dark:text-neutral-400">ligações atendidas / dia útil</span>
+            <span className="ml-1.5 block text-sm leading-snug font-medium text-neutral-500 sm:inline dark:text-neutral-400">
+              ligações atendidas / dia útil
+            </span>
           </p>
           <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
             A meta diária pra bater {expectation.calls} ligações atendidas no mês inteiro.
@@ -137,15 +139,15 @@ export function ConsultantFunnelDisplay({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
           {perDay ? `Mostrando por dia útil (${businessDays} no mês)` : "Mostrando o total do mês"}
         </p>
-        <div className="inline-flex rounded-md border border-neutral-200 bg-neutral-100 p-0.5 dark:border-neutral-800 dark:bg-neutral-800">
+        <div className="flex rounded-md border border-neutral-200 bg-neutral-100 p-0.5 dark:border-neutral-800 dark:bg-neutral-800 sm:inline-flex">
           <button
             type="button"
             onClick={() => setPerDay(false)}
-            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`flex-1 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-initial sm:py-1 ${
               !perDay
                 ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-900 dark:text-neutral-100"
                 : "text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
@@ -156,7 +158,7 @@ export function ConsultantFunnelDisplay({
           <button
             type="button"
             onClick={() => setPerDay(true)}
-            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`flex-1 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-initial sm:py-1 ${
               perDay
                 ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-900 dark:text-neutral-100"
                 : "text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"

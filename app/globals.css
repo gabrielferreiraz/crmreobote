@@ -1925,6 +1925,13 @@ input[type="radio"] {
   .icon-btn-labeled {
     min-height: 2.75rem;
   }
+
+  /* Selo "Meta"/"R$ X" da linha de membro (Equipes) — mesmo raciocínio do
+     .icon-btn acima: é um botão de verdade (abre o Funil de Expectativa),
+     não só uma etiqueta, então precisa da mesma folga de toque no celular. */
+  .goal-badge {
+    min-height: 2.75rem;
+  }
 }
 
 /* Ficha do negócio no celular: o histórico é uma lista de trabalho contínua,
@@ -2548,4 +2555,29 @@ input[type="radio"] {
 
 .cadastro-notice {
   animation: cadastro-slide-in 320ms var(--ease-smooth) both;
+}
+
+/* Dica "clique com o botão direito" (pipeline): mouse que clica o botão direito em loop. */
+@keyframes rc-hint-press {
+  0%, 55%, 100% { transform: translateY(0); fill-opacity: 0.18; }
+  65%, 80% { transform: translateY(1.2px); fill-opacity: 0.9; }
+}
+@keyframes rc-hint-ripple {
+  0%, 55% { transform: scale(0.4); opacity: 0; }
+  65% { opacity: 0.7; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.rc-hint-button {
+  transform-box: fill-box;
+  fill: currentColor;
+  animation: rc-hint-press 2.2s ease-in-out infinite;
+}
+.rc-hint-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rc-hint-ripple 2.2s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-hint-button { animation: none; fill-opacity: 0.9; }
+  .rc-hint-ripple { animation: none; opacity: 0; }
 }

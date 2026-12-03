@@ -35,16 +35,38 @@ export default async function EquipesSettingsPage({
   const role = session.user.role;
   const isOwner = role === "OWNER";
 
+  // Quais EQUIPES aparecem na tela (times, não negócios) — diferente do
+  // resto da página (ShareGroup/Portfolio, que já usava `scope` de
+  // getDealScope abaixo pra filtrar CANDIDATOS). Pedido explícito do
+  // usuário: Supervisor só enxerga a própria equipe aqui, nem sabe que as
+  // outras existem (antes via todas, só não editava) — Gerente vê as
+  // equipes que ele gerencia; Dono continua vendo todas.
+  const teamWhere =
+    role === "OWNER"
+      ? { organizationId }
+      : role === "MANAGER"
+        ? { organizationId, managerId: userId }
+        : { organizationId, leaderId: userId };
+
   return runWithTenant(organizationId, async () => {
     // Nenhuma depende da outra — rodam em paralelo.
     const [teamsRaw, members, allMembers, shareGroups, scope] = await Promise.all([
       prisma.team.findMany({
-        where: { organizationId },
+        where: teamWhere,
         orderBy: { createdAt: "asc" },
         include: {
           leader: { select: { id: true, name: true } },
           manager: { select: { id: true, name: true } },
-          members: { include: { user: { select: { id: true, name: true, email: true, image: true } } } },
+          // `where: { active: true }` — pedido explícito: consultor
+          // desativado para de contar na equipe (some da lista, do "X
+          // membros" e do escopo de quem lidera ela) automaticamente, sem
+          // precisar de nenhuma ação manual. NUNCA mexe em
+          // OrganizationUser.teamId (isso é só um filtro de leitura) — o
+          // vínculo com a equipe continua gravado pra sempre, é só a TELA
+          // que para de contar; histórico (quem já foi dessa equipe, quando
+          // foi desativado — ver AuditLog MEMBER_DEACTIVATED) fica intacto
+          // no banco, só não aparece mais aqui.
+          members: { where: { active: true }, include: { user: { select: { id: true, name: true, email: true, image: true } } } },
         },
       }),
       prisma.organizationUser.findMany({
@@ -113,15 +135,13 @@ export default async function EquipesSettingsPage({
       <div className="mx-auto max-w-4xl space-y-8">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Equipes</h1>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Agrupe vendedores sob um supervisor. Supervisores só enxergam os negócios da própria
-            equipe.
-          </p>
+
         </div>
         <TeamManager
           initialTeams={teams}
           members={members.map((m) => ({ ...m.user, role: m.role, teamId: m.teamId }))}
           isOwner={isOwner}
+          showAggregate={role === "OWNER" || role === "MANAGER"}
         />
 
         <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">

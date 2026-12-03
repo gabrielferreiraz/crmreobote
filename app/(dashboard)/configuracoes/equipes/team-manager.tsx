@@ -11,6 +11,7 @@ import { Select } from "@/components/select";
 import { Modal } from "@/components/modal";
 import { CurrencyInput } from "@/components/currency-input";
 import { ConsultantFunnelDisplay } from "@/components/consultant-funnel-display";
+import { TeamFunnelSummary } from "@/components/team-funnel-summary";
 import { requestJson } from "@/lib/client-request";
 import { formatCurrencyCompact } from "@/lib/format";
 import type { ExpectationFunnel } from "@/lib/goals/funnel-calc";
@@ -50,10 +51,13 @@ export function TeamManager({
   initialTeams,
   members,
   isOwner,
+  showAggregate,
 }: {
   initialTeams: Team[];
   members: MemberInfo[];
   isOwner: boolean;
+  /** Dono/Gerente — pedido explícito: "ver o total de todas as equipes juntas, uma visão diferente". Supervisor não vê (só a própria equipe faz sentido pra ele). */
+  showAggregate: boolean;
 }) {
   const router = useRouter();
   const [newName, setNewName] = useState("");
@@ -81,6 +85,33 @@ export function TeamManager({
   }, []);
 
   const funnelByUserId = new Map((funnelEntries ?? []).map((e) => [e.consultant.id, e]));
+
+  // Soma simples dos valores JÁ ARREDONDADOS de cada consultor (não
+  // recalcula nada a partir de uma meta/ticket médio somados — cada um tem
+  // sua própria conversão e arredondamento, somar os resultados finais é o
+  // jeito certo de chegar no total da equipe/organização).
+  const entriesWithGoal = (funnelEntries ?? []).filter((e) => e.goal && e.expectation);
+  const aggregate =
+    showAggregate && funnelEntries !== null
+      ? {
+          totalTargetValue: entriesWithGoal.reduce((sum, e) => sum + e.goal!.targetValue, 0),
+          consultantsWithGoal: entriesWithGoal.length,
+          totalConsultants: funnelEntries!.length,
+          callsPerDayTotal: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.callsPerDay, 0),
+          expectation: {
+            calls: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.calls, 0),
+            visits: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.visits, 0),
+            hotDeals: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.hotDeals, 0),
+            sales: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.sales, 0),
+          },
+          real: {
+            calls: entriesWithGoal.reduce((sum, e) => sum + e.real.calls, 0),
+            visits: entriesWithGoal.reduce((sum, e) => sum + e.real.visits, 0),
+            hotDeals: entriesWithGoal.reduce((sum, e) => sum + e.real.hotDeals, 0),
+            sales: entriesWithGoal.reduce((sum, e) => sum + e.real.sales, 0),
+          },
+        }
+      : null;
 
   const supervisors = members.filter((m) => m.role === "SUPERVISOR");
   const managers = members.filter((m) => m.role === "MANAGER");
@@ -150,9 +181,28 @@ export function TeamManager({
     <div className="space-y-4">
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
+      {aggregate && (
+        <TeamFunnelSummary
+          totalTargetValue={aggregate.totalTargetValue}
+          consultantsWithGoal={aggregate.consultantsWithGoal}
+          totalConsultants={aggregate.totalConsultants}
+          callsPerDayTotal={aggregate.callsPerDayTotal}
+          expectation={aggregate.expectation}
+          real={aggregate.real}
+        />
+      )}
+
       {initialTeams.length === 0 ? (
         <div className="card">
-          <EmptyState icon={Users} title="Nenhuma equipe criada" description="Crie a primeira equipe abaixo." />
+          <EmptyState
+            icon={Users}
+            title={isOwner ? "Nenhuma equipe criada" : "Nenhuma equipe sua ainda"}
+            description={
+              isOwner
+                ? "Crie a primeira equipe abaixo."
+                : "Você só vê as equipes que lidera/gerencia — fale com o Dono se esperava ver alguma aqui."
+            }
+          />
         </div>
       ) : (
         // Grade de 2 colunas a partir de sm: — pedido explícito, "colocar
@@ -182,14 +232,14 @@ export function TeamManager({
       )}
 
       {isOwner && (
-        <form onSubmit={createTeam} className="flex gap-2">
+        <form onSubmit={createTeam} className="flex flex-col gap-2 sm:flex-row">
           <input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Nova equipe"
             className="field-input flex-1"
           />
-          <button type="submit" disabled={creating || !newName.trim()} className="btn-primary">
+          <button type="submit" disabled={creating || !newName.trim()} className="btn-primary sm:w-auto">
             {creating ? (
               <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />
             ) : (
@@ -326,7 +376,11 @@ function TeamCard({
           {team.members.map((m) => (
             <div
               key={m.id}
-              className="group flex items-center gap-2 rounded-md px-1.5 py-1 text-sm transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
+              // flex-wrap (não nowrap): em tela estreita, avatar+nome
+              // preenchem a 1ª linha e os selos (Líder/Gerente/Meta) +
+              // remover descem pra 2ª linha sozinhos, em vez de espremer
+              // tudo numa linha só até o nome virar 2 letras truncadas.
+              className="group flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1.5 py-1.5 text-sm transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50 sm:py-1"
             >
               <Avatar name={m.user.name} src={m.user.photoUrl} size="xs" />
               <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-200">{m.user.name}</span>
@@ -341,12 +395,24 @@ function TeamCard({
                 </Badge>
               )}
               {(() => {
+                // /api/goals/consultant-funnel só traz UMA entrada por
+                // consultor que está DENTRO do escopo de quem pede (ver
+                // lib/goals/consultant-funnel.ts, getManagedConsultants) —
+                // então `!funnelByUserId.has(...)` depois de carregado
+                // significa, com certeza, "este membro está fora da MINHA
+                // equipe" (ex.: Supervisor vendo o card de outra equipe).
+                // Nesse caso nem mostra o botão: ele nunca conseguiria
+                // salvar mesmo (o servidor já barra), e deixar clicável só
+                // confundia — parecia "sem meta ainda" quando na verdade é
+                // "você não tem acesso a isso".
+                if (funnelsLoaded && !funnelByUserId.has(m.user.id)) return null;
+
                 const memberGoal = funnelByUserId.get(m.user.id)?.goal;
                 return (
                   <button
                     onClick={() => setGoalUserId(m.user.id)}
                     disabled={!funnelsLoaded}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                    className={`goal-badge inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                       memberGoal
                         ? "bg-brand/15 text-brand hover:bg-brand/25 dark:bg-brand/20 dark:hover:bg-brand/30"
                         : "border border-dashed border-neutral-300 text-neutral-400 hover:border-neutral-400 hover:text-neutral-600 dark:border-neutral-700 dark:text-neutral-500 dark:hover:border-neutral-600 dark:hover:text-neutral-300"
@@ -374,7 +440,7 @@ function TeamCard({
       </div>
 
       {isOwner && availableToAdd.length > 0 && (
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <div className="min-w-0 flex-1">
             <Select
               value={addMemberId}
@@ -395,7 +461,7 @@ function TeamCard({
               onAssignMember(addMemberId, team.id);
               setAddMemberId("");
             }}
-            className="btn-secondary shrink-0 py-1.5 text-xs"
+            className="btn-secondary shrink-0 py-1.5 text-xs sm:w-auto"
           >
             Adicionar
           </button>
@@ -439,6 +505,8 @@ function GoalDialog({
   const [targetValue, setTargetValue] = useState(entry?.goal ? String(entry.goal.targetValue) : "");
   const [averageTicket, setAverageTicket] = useState(entry?.goal ? String(entry.goal.averageTicket) : "");
   const [saving, setSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const parsedValue = targetValue ? Number(targetValue) : NaN;
@@ -460,18 +528,40 @@ function GoalDialog({
     onSaved();
   }
 
+  async function clearGoal() {
+    setClearing(true);
+    setError(null);
+    const res = await requestJson("/api/goals/consultant-funnel", {
+      method: "DELETE",
+      json: { userIds: [userId] },
+    });
+    setClearing(false);
+    setConfirmClear(false);
+    if (!res.ok) {
+      setError(res.error ?? "Erro ao limpar meta");
+      return;
+    }
+    onSaved();
+  }
+
   return (
     <Modal onClose={onClose} maxWidth="max-w-5xl" mobileSheet>
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 dark:bg-neutral-800">
           <Target className="h-5 w-5 text-neutral-500 dark:text-neutral-400" strokeWidth={2} />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500">
             Funil de Expectativa
           </p>
           <h2 className="truncate text-xl font-semibold text-neutral-900 dark:text-neutral-100">{userName}</h2>
         </div>
+        {/* Fecha SEM gravar nada — pedido explícito: precisa dar pra sair do
+            painel sem salvar, separado de "Limpar meta" (que grava a
+            ausência de meta de propósito, ex.: consultor de férias). */}
+        <button type="button" onClick={onClose} className="icon-btn shrink-0" aria-label="Fechar">
+          <X className="h-4 w-4" strokeWidth={2} />
+        </button>
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
@@ -488,7 +578,21 @@ function GoalDialog({
           Salvar
         </button>
       </div>
-      {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {/* Só faz sentido quando JÁ existe meta salva pra este mês — limpar
+            quem já está limpo não é uma ação de verdade. */}
+        {entry?.goal && (
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            disabled={clearing}
+            className="ml-auto text-xs font-medium text-neutral-400 underline decoration-neutral-300 underline-offset-2 hover:text-red-600 hover:decoration-red-400 disabled:opacity-50 dark:text-neutral-500 dark:decoration-neutral-600 dark:hover:text-red-400"
+          >
+            Limpar meta deste mês
+          </button>
+        )}
+      </div>
 
       <div className="mt-6 border-t border-neutral-100 pt-5 dark:border-neutral-800">
         <ConsultantFunnelDisplay
@@ -498,6 +602,16 @@ function GoalDialog({
           businessDays={entry?.businessDays ?? 22}
         />
       </div>
+
+      {confirmClear && (
+        <ConfirmDialog
+          title={`Limpar a meta de ${userName}?`}
+          description="Remove o valor total e o ticket médio definidos pra este mês — fica sem meta até alguém definir outra. Não afeta meses anteriores."
+          confirmLabel="Limpar meta"
+          onClose={() => setConfirmClear(false)}
+          onConfirm={clearGoal}
+        />
+      )}
     </Modal>
   );
 }

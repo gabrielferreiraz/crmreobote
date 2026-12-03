@@ -239,6 +239,13 @@ export function KanbanBoard({
     } catch {
       // localStorage indisponível — segue e mostra mesmo assim (pior caso: reaparece em outra visita)
     }
+    // Só em computador (mouse de verdade, com botão direito): no tablet e no
+    // celular não existe esse gesto, então a dica nem aparece.
+    try {
+      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    } catch {
+      return;
+    }
     const timeout = setTimeout(() => setShowRightClickHint(true), 1200);
     return () => clearTimeout(timeout);
   }, []);
@@ -1367,30 +1374,42 @@ export function KanbanBoard({
           Central de ajuda (ver respectivos comentários). Some sozinha ao
           abrir o menu de verdade; "X" marca como vista pra sempre. */}
       {showRightClickHint && !cardMenu && (
-        <div
-          role="status"
-          className="surface-glass-panel fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-40 w-[calc(100%-2rem)] max-w-xs rounded-2xl p-3.5 shadow-2xl ring-1 ring-black/5 lg:bottom-4 dark:ring-white/10"
-          style={{ animation: "panel-pop-in 380ms var(--ease-spring)" }}
-        >
-          <div className="flex items-start gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand dark:bg-brand/20 dark:text-brand-200">
-              <MousePointerClick className="h-4 w-4" strokeWidth={2.25} />
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-brand">Novidade</p>
-              <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Clique com o botão direito num negócio</p>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Abre um menu de ações rápidas: mudar de etapa, arquivar, enviar mensagem e mais — sem precisar entrar no negócio.
-              </p>
-            </div>
+        // Centralizada na tela, com fundo escurecido que NÃO captura cliques
+        // (pointer-events-none): a pessoa pode clicar com o botão direito num
+        // negócio logo atrás, e é isso que faz a dica sumir.
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
+          <div
+            role="status"
+            className="surface-glass-panel pointer-events-auto relative w-full max-w-sm rounded-2xl p-6 text-center shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+            style={{ animation: "panel-pop-in 380ms var(--ease-spring)" }}
+          >
             <button
               type="button"
               onClick={dismissRightClickHint}
-              className="icon-btn -mt-1 -mr-1 shrink-0 !p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
+              className="icon-btn absolute right-2 top-2 !p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
               title="Entendi, não mostrar de novo"
               aria-label="Fechar dica"
             >
-              <X className="h-3.5 w-3.5" strokeWidth={2.2} />
+              <X className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-brand/10 text-brand dark:bg-brand/20 dark:text-brand-200">
+              {/* Mouse clicando o botão DIREITO, em loop (ver .rc-hint-* em globals.css). */}
+              <svg viewBox="0 0 32 40" className="h-11 w-9 overflow-visible" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <rect x="4" y="2" width="24" height="36" rx="12" />
+                <line x1="16" y1="2" x2="16" y2="16" />
+                <path d="M4 16h24" />
+                <path d="M16 2h0a12 12 0 0 1 12 12v2H16z" className="rc-hint-button" stroke="none" />
+                <circle cx="23" cy="9" r="5" className="rc-hint-ripple" strokeWidth="1.4" />
+              </svg>
+            </div>
+            <p className="mt-3 text-[11px] font-medium uppercase tracking-wide text-brand">Novidade</p>
+            <p className="mt-1 text-lg font-semibold text-neutral-900 dark:text-neutral-100">Clique com o botão direito num negócio</p>
+            <p className="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+              Abre um menu de ações rápidas: mudar de etapa, arquivar, enviar mensagem e mais — sem precisar entrar no negócio.
+            </p>
+            <p className="mt-3 text-sm font-medium text-neutral-800 dark:text-neutral-200">Experimente agora em qualquer negócio!</p>
+            <button type="button" onClick={dismissRightClickHint} className="btn-secondary mt-4 w-full justify-center">
+              Entendi
             </button>
           </div>
         </div>
