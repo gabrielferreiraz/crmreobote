@@ -13,7 +13,7 @@ import { CurrencyInput } from "@/components/currency-input";
 import { ConsultantFunnelDisplay } from "@/components/consultant-funnel-display";
 import { TeamFunnelSummary } from "@/components/team-funnel-summary";
 import { requestJson } from "@/lib/client-request";
-import { formatCurrencyCompact } from "@/lib/format";
+import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import type { ExpectationFunnel } from "@/lib/goals/funnel-calc";
 import type { RealFunnelCounts } from "@/lib/goals/consultant-funnel";
 
@@ -25,6 +25,7 @@ type FunnelEntry = {
   businessDays: number;
   calendarBusinessDays: number;
   businessDaysOverride: number | null;
+  overallAverageTicket: number | null;
 };
 
 type MemberInfo = {
@@ -603,6 +604,27 @@ function GoalDialog({
           Salvar
         </button>
       </div>
+
+      {/* Sugestão calculada (média real de TODAS as vendas ganhas dele,
+          desde sempre) — só um atalho pra preencher o campo acima; o
+          Supervisor decide se usa ou digita outro valor. Não aparece se
+          o campo já tem exatamente esse valor (nada pra sugerir). */}
+      {entry?.overallAverageTicket != null && averageTicket !== String(Math.round(entry.overallAverageTicket * 100) / 100) && (
+        <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+          Ticket médio histórico deste consultor (todas as vendas ganhas):{" "}
+          <span className="font-medium text-neutral-700 dark:text-neutral-200">
+            {formatCurrency(entry.overallAverageTicket)}
+          </span>
+          {" — "}
+          <button
+            type="button"
+            onClick={() => setAverageTicket(String(Math.round(entry.overallAverageTicket! * 100) / 100))}
+            className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900 dark:text-neutral-300 dark:decoration-neutral-600 dark:hover:text-neutral-50"
+          >
+            usar como ticket médio
+          </button>
+        </p>
+      )}
 
       {/* Editável — pedido explícito: consultor de férias (ou a empresa
           inteira) tem menos dias úteis de verdade naquele mês do que o

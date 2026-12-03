@@ -52,6 +52,22 @@ export type RealFunnelCounts = {
 };
 
 /**
+ * Ticket médio HISTÓRICO do consultor (média de `value` de todas as vendas
+ * GANHAS dele, desde sempre, sem filtro de mês) — vira só uma SUGESTÃO na
+ * tela pra quem define a meta (o Supervisor decide se usa ou não; nunca
+ * grava nada sozinho). `null` quando o consultor nunca teve venda com valor
+ * preenchido (nada pra sugerir ainda).
+ */
+export async function getOverallAverageTicket(organizationId: string, consultantUserId: string): Promise<number | null> {
+  const result = await prisma.deal.aggregate({
+    where: { organizationId, ownerId: consultantUserId, status: "WON", value: { not: null } },
+    _avg: { value: true },
+  });
+  const avg = result._avg.value;
+  return avg == null ? null : Number(avg);
+}
+
+/**
  * Funil REAL de um consultor — vendas/visitas/ligações são acumulados do mês
  * civil corrente; negócios quentes é uma FOTOGRAFIA de agora (quantos
  * negócios abertos em etapa marcada countsAsHotDeal ele tem neste instante,
@@ -106,6 +122,8 @@ export type ConsultantFunnelEntry = {
   calendarBusinessDays: number;
   /** null = sem ajuste manual (usa o calendário). Só vem preenchido quando alguém digitou um valor diferente (férias) — ver Activity.callOutcome-style de não confundir "nunca ajustado" com "ajustado pro mesmo valor". */
   businessDaysOverride: number | null;
+  /** Ticket médio histórico (todas as vendas ganhas, sem filtro de mês) — sugestão pra tela, nunca usada no cálculo sozinha. null = sem venda com valor ainda. */
+  overallAverageTicket: number | null;
 };
 
 function effectiveBusinessDays(calendarDays: number, override: number | null | undefined): number {
@@ -132,7 +150,10 @@ export async function listConsultantFunnels(
   return Promise.all(
     consultants.map(async (consultant) => {
       const goal = goalByUserId.get(consultant.id) ?? null;
-      const real = await getRealFunnelCounts(organizationId, consultant.id);
+      const [real, overallAverageTicket] = await Promise.all([
+        getRealFunnelCounts(organizationId, consultant.id),
+        getOverallAverageTicket(organizationId, consultant.id),
+      ]);
       const businessDays = effectiveBusinessDays(calendarBusinessDays, goal?.businessDaysOverride);
       const expectation = goal
         ? computeExpectationFunnel(Number(goal.targetValue), Number(goal.averageTicket), businessDays)
@@ -145,6 +166,7 @@ export async function listConsultantFunnels(
         businessDays,
         calendarBusinessDays,
         businessDaysOverride: goal?.businessDaysOverride ?? null,
+        overallAverageTicket,
       };
     }),
   );
@@ -161,15 +183,17 @@ export async function getOwnConsultantFunnel(
   businessDays: number;
   calendarBusinessDays: number;
   businessDaysOverride: number | null;
+  overallAverageTicket: number | null;
 }> {
   const { year, month } = getBrazilParts(new Date());
   const calendarBusinessDays = businessDaysInMonth(year, month + 1);
 
-  const [goal, real] = await Promise.all([
+  const [goal, real, overallAverageTicket] = await Promise.all([
     prisma.consultantFunnelGoal.findUnique({
       where: { organizationId_userId_year_month: { organizationId, userId, year, month: month + 1 } },
     }),
     getRealFunnelCounts(organizationId, userId),
+    getOverallAverageTicket(organizationId, userId),
   ]);
 
   const businessDays = effectiveBusinessDays(calendarBusinessDays, goal?.businessDaysOverride);
@@ -181,6 +205,7 @@ export async function getOwnConsultantFunnel(
     businessDays,
     calendarBusinessDays,
     businessDaysOverride: goal?.businessDaysOverride ?? null,
+    overallAverageTicket,
   };
 }
 
