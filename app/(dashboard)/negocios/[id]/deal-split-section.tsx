@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { notifyDataChanged } from "@/lib/data-changed";
 import { Loader2, Minus, Plus, Users, X } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Select } from "@/components/select";
@@ -87,7 +88,10 @@ export function DealSplitSection({
       json: { participants: rows.map((r) => ({ userId: r.userId, sharePercent: r.percent })) },
     });
     setSaving(false);
-    if (res.ok) router.refresh();
+    if (res.ok) {
+      router.refresh();
+      notifyDataChanged();
+    }
   }
 
   // Ninguém dividindo ainda: só um convite, sem lista nem barra.

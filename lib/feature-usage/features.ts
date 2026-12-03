@@ -24,6 +24,8 @@ export const FEATURE_LABELS = {
   // Pipeline — o coração do CRM, e onde acabamos de mexer bastante
   "pipeline.selecao.abrir": "Pipeline · abrir modo seleção",
   "pipeline.selecao.etapa-inteira": "Pipeline · selecionar etapa inteira",
+  "pipeline.etapa.expandir": "Pipeline · expandir etapa",
+  "pipeline.etapa.abrir-negocio": "Pipeline · abrir negócio ao lado",
   "pipeline.massa.etapa": "Pipeline · massa: trocar etapa",
   "pipeline.massa.funil": "Pipeline · massa: trocar funil",
   "pipeline.massa.responsavel": "Pipeline · massa: trocar responsável",

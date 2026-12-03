@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { notifyDataChanged } from "@/lib/data-changed";
 import { AlertTriangle, Calculator, FileText, Info, Loader2, Save, Table2, X } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { TablesLookupPanel } from "@/components/proposals/tables-lookup-dialog";
@@ -188,6 +189,7 @@ export function ProposalFormDialog({
     }
 
     router.refresh();
+    notifyDataChanged();
     onClose();
   }
 

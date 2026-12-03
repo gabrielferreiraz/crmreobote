@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { notifyDataChanged } from "@/lib/data-changed";
 import {
   Ban,
   Check,
@@ -165,6 +166,7 @@ export function ProposalsCard({
     const res = await call();
     setBusyId(null);
     router.refresh();
+    notifyDataChanged();
     if (!res.ok) {
       setError(res.error);
       return null;

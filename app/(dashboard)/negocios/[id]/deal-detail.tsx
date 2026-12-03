@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
+import { notifyDataChanged, useRefreshData } from "@/lib/data-changed";
 import { ArrowLeft, StickyNote, CircleDot, CheckCircle2, XCircle, Clock, Loader2, Pencil, Check, X, ThumbsUp, ThumbsDown, Trash2, User, Phone, MessageSquare, Mic, ChevronLeft, ChevronRight, Briefcase, CalendarCheck, UserCheck, Mail, ExternalLink, FileText, ListTodo, Plus, MoreHorizontal } from "lucide-react";
 import { formatCurrency, halfCurrencyValue, daysSince } from "@/lib/format";
 import { isStale } from "@/lib/stale";
@@ -652,6 +653,7 @@ export function DealDetail({
   currentUserId,
   proposals,
   defaultProposalDescription,
+  embedded = false,
 }: {
   deal: Deal;
   /** Vizinhos na mesma etapa do Kanban (ver lib/deals/neighbors.ts); null = ponta da fila. */
@@ -685,8 +687,18 @@ export function DealDetail({
   proposals: ProposalDTO[];
   /** Texto padrão da organização pra descrição de proposta NOVA (Configurações → Proposta). */
   defaultProposalDescription: string;
+  /**
+   * Aberto dentro de outra tela (painel lateral do Kanban expandido, ver
+   * components/deals/deal-panel.tsx) em vez da página própria: sem o link
+   * "← Pipeline", sem setas de anterior/próximo e sem mexer na URL.
+   */
+  embedded?: boolean;
 }) {
   const router = useRouter();
+  const routerRefreshData = useRefreshData();
+  // No painel do Kanban só o painel (e a lista ao lado) precisam recarregar:
+  // router.refresh() refaria a página inteira do Kanban à toa.
+  const refreshData = embedded ? notifyDataChanged : routerRefreshData;
   /** `replace`: folhear negócios não enche o histórico do "voltar". */
   const goToDeal = (id: string) => router.replace(`/negocios/${id}`);
   const pushUndoToast = useUndoToast();
@@ -756,10 +768,10 @@ export function DealDetail({
   const [chatOpen, setChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"activities" | "details">("activities");
   const [mobileComposerOpen, setMobileComposerOpen] = useState(false);
-  const [showAllActivities, setShowAllActivities] = useState(() => !!searchParams.get("highlightActivity"));
+  const [showAllActivities, setShowAllActivities] = useState(() => !embedded && !!searchParams.get("highlightActivity"));
   const [showConfetti, setShowConfetti] = useState(false);
   const [leadQualStatus, setLeadQualStatus] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
-  // Usado pra UI refletir a mudança imediata sem esperar router.refresh()
+  // Usado pra UI refletir a mudança imediata sem esperar o router.refresh()
   const [localQualification, setLocalQualification] = useState<ContactLeadQualification | null>(null);
   const [localQualificationAt, setLocalQualificationAt] = useState<string | Date | null>(null);
 
@@ -781,6 +793,8 @@ export function DealDetail({
   const visibleActivities = showAllActivities ? activityRecords : activityRecords.slice(0, 5);
 
   useEffect(() => {
+    // No painel do Kanban a URL é a do Kanban: nada de destacar nem reescrevê-la.
+    if (embedded) return;
     const taskId = searchParams.get("highlightTask");
     const activityId = searchParams.get("highlightActivity");
     if (!taskId && !activityId) return;
@@ -839,7 +853,7 @@ export function DealDetail({
       return;
     }
     const res = await requestJson(`/api/deals/${deal.id}`, { method: "PUT", json: { status } });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
@@ -867,7 +881,7 @@ export function DealDetail({
     setWonDialogOpen(false);
     if (!wasWon) setShowConfetti(true);
     if (!wasWon) trackUse("negocio.ganho");
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
   }
 
@@ -914,7 +928,7 @@ export function DealDetail({
 
       setWonValuesPromptOpen(false);
       setWonDialogOpen(true);
-      router.refresh();
+      refreshData();
       pushUndoToast(data.undo);
     } catch {
       setMoveError("Falha de conexão ao salvar os valores");
@@ -937,7 +951,7 @@ export function DealDetail({
     }
     setLossDialogOpen(false);
     trackUse("negocio.perdido");
-    router.refresh();
+    refreshData();
     pushUndoToast(res.data?.undo);
   }
 
@@ -963,13 +977,13 @@ export function DealDetail({
   async function confirmReassignOwner(ownerId: string) {
     setPendingOwnerId(null);
     const res = await requestJson(`/api/deals/${deal.id}`, { method: "PUT", json: { ownerId } });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
   async function updateCreditType(creditType: string) {
     const res = await requestJson(`/api/deals/${deal.id}`, { method: "PUT", json: { creditType: creditType || null } });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
@@ -986,7 +1000,7 @@ export function DealDetail({
     if (!res.ok) {
       return { ok: false, error: data.error ?? "Erro ao salvar" };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true };
   }
@@ -1031,7 +1045,7 @@ export function DealDetail({
         conflict: res.status === 409 ? (data.conflict as ContactConflict | undefined) : undefined,
       };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true };
   }
@@ -1056,7 +1070,7 @@ export function DealDetail({
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: data.error ?? "Erro ao atualizar" };
-    router.refresh();
+    refreshData();
     return { ok: true };
   }
 
@@ -1089,7 +1103,7 @@ export function DealDetail({
     if (!res.ok) {
       return { ok: false, error: data.error ?? "Erro ao salvar" };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true };
   }
@@ -1104,7 +1118,7 @@ export function DealDetail({
     if (!res.ok) {
       return { ok: false, error: data.error ?? "Erro ao salvar" };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true };
   }
@@ -1122,7 +1136,7 @@ export function DealDetail({
     if (!res.ok) {
       return { ok: false, error: data.error ?? "Erro ao salvar" };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true, ownerGoogleCalendarWriteConnected: data.ownerGoogleCalendarWriteConnected };
   }
@@ -1151,7 +1165,7 @@ export function DealDetail({
       return;
     }
     setRequiredFieldsPrompt(null);
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
   }
 
@@ -1167,7 +1181,7 @@ export function DealDetail({
       }
     }
     const res = await requestJson(`/api/tasks/${taskId}`, { method: "PUT", json: { completed } });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
@@ -1184,13 +1198,13 @@ export function DealDetail({
             : { completed: true, meetingOutcome: result.outcome },
     });
     setMeetingOutcomeTaskId(null);
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
   async function deleteTask(taskId: string) {
     const res = await requestJson(`/api/tasks/${taskId}`, { method: "DELETE" });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
@@ -1215,7 +1229,7 @@ export function DealDetail({
         setLocalQualificationAt(null);
       }
       setLeadQualStatus({ saving: false, error: null });
-      router.refresh();
+      refreshData();
     } catch {
       setLeadQualStatus({ saving: false, error: "Falha de conexão." });
     }
@@ -1232,7 +1246,7 @@ export function DealDetail({
 
   async function confirmDeleteActivity(activity: Activity) {
     const res = await requestJson(`/api/activities/${activity.id}`, { method: "DELETE" });
-    router.refresh();
+    refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
   }
 
@@ -1253,7 +1267,7 @@ export function DealDetail({
     if (!res.ok) {
       return { ok: false, error: data.error ?? "Erro ao salvar" };
     }
-    router.refresh();
+    refreshData();
     pushUndoToast(data.undo);
     return { ok: true };
   }
@@ -1367,7 +1381,7 @@ export function DealDetail({
     setScheduleWhatsApp({ enabled: false, message: "" });
     setSaving(false);
     setMobileComposerOpen(false);
-    router.refresh();
+    refreshData();
   }
 
   return (
@@ -1404,7 +1418,7 @@ export function DealDetail({
             </button>
           </div>
         )}
-      <div className="hidden items-center justify-between gap-2 lg:flex">
+      <div className={`hidden items-center justify-between gap-2 ${embedded ? "" : "lg:flex"}`}>
         <Link
           href="/pipeline"
           className="inline-flex min-h-11 items-center gap-2 text-xs font-medium text-neutral-500 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 lg:min-h-0 lg:text-sm"
@@ -2198,7 +2212,7 @@ export function DealDetail({
                   customFields={customFields}
                   values={deal.customFieldValues ?? {}}
                   editable={canEditDetails}
-                  onSaved={() => router.refresh()}
+                  onSaved={() => refreshData()}
                 />
 
                 {deal.status === "LOST" && (deal.lossReason || deal.lostReason) && (
@@ -2663,7 +2677,7 @@ export function DealDetail({
               customFields={customFields}
               values={deal.customFieldValues ?? {}}
               editable={canEditDetails}
-              onSaved={() => router.refresh()}
+              onSaved={() => refreshData()}
             />
 
             {deal.status === "LOST" && (deal.lossReason || deal.lostReason) && (
@@ -3025,6 +3039,8 @@ export function DealDetail({
             contactPhone={deal.contact.whatsapp || deal.contact.phone}
             sendAsAlternate={sendAsAlternate}
             onClose={() => setChatOpen(false)}
+            // No painel do Kanban a altura é a do painel, não a da janela.
+            heightClassName={embedded ? "h-[calc(var(--deal-panel-h,100vh)-2rem)]" : undefined}
           />
           <div className="fixed inset-0 z-50 flex flex-col bg-white p-4 dark:bg-neutral-950 lg:hidden">
             <ChatWindow

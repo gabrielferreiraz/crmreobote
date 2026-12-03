@@ -223,6 +223,7 @@ export function WhatsAppPanel({
   contactPhone,
   sendAsAlternate = null,
   onClose,
+  heightClassName = "h-[calc(100vh-8rem)]",
 }: {
   threadId: string;
   contactId?: string | null;
@@ -230,9 +231,11 @@ export function WhatsAppPanel({
   contactPhone?: string | null;
   sendAsAlternate?: { threadId: string; label: string; defaultLabel: string } | null;
   onClose: () => void;
+  /** Altura do painel — o padrão acompanha a janela; o painel do Kanban passa a própria. */
+  heightClassName?: string;
 }) {
   return (
-    <div className="surface-glass-panel sticky top-4 hidden h-[calc(100vh-8rem)] w-[360px] shrink-0 flex-col overflow-hidden rounded-lg p-4 lg:flex">
+    <div className={`surface-glass-panel sticky top-4 hidden w-[360px] shrink-0 flex-col overflow-hidden rounded-lg p-4 lg:flex ${heightClassName}`}>
       <ChatWindow
         threadId={threadId}
         contactId={contactId}

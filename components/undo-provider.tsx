@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { notifyDataChanged } from "@/lib/data-changed";
 import { AlertCircle, Undo2, X } from "lucide-react";
 import { subscribeErrorToast } from "@/lib/client-request";
 
@@ -128,6 +129,7 @@ export function UndoProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         router.refresh();
+        notifyDataChanged();
         // Troca o MESMO aviso pro texto de "desfeito" (ver POST /api/undo/[id],
         // que já devolve o par invertido pronto) — clicar/Ctrl+Z de novo
         // desfaz o desfazer, é a mesma cadeia se repetindo, nunca um aviso

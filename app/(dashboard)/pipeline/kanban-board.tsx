@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -14,7 +15,10 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import Link from "next/link";
-import { Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, ExternalLink, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, ExternalLink, X, Maximize2, Minimize2, ChevronLeft, ChevronRight, PanelRightOpen } from "lucide-react";
+import { DealPanel, prefetchDealView } from "@/components/deals/deal-panel";
+import { DATA_CHANGED_EVENT } from "@/lib/data-changed";
 import { ErrorDialog, type ErrorType } from "@/components/error-dialog";
 import { CompleteRequiredFieldsDialog } from "@/components/complete-required-fields-dialog";
 import { DealBulkActions } from "@/components/deal-bulk-actions";
@@ -110,6 +114,75 @@ const KANBAN_STAGE_PAGE_SIZE = 60;
 const KANBAN_INITIAL_CAP = 400;
 const SEARCH_DEBOUNCE_MS = 300;
 const RIGHT_CLICK_HINT_DISMISSED_KEY = "pipeline-right-click-hint-dismissed";
+
+// Transição da etapa expandida (View Transitions nativa do navegador): a
+// coluna clicada "viaja" da posição dela no funil até a lateral, crescendo,
+// enquanto as outras se apagam e o painel do negócio desliza para dentro.
+// Os nomes abaixo casam com as regras html.kanban-vt em globals.css.
+const FOCUS_STAGE_VT = "kanban-focus-stage";
+const DEAL_AREA_VT = "kanban-deal-area";
+const FOCUS_STAGE_STYLE = { viewTransitionName: FOCUS_STAGE_VT } as CSSProperties;
+const DEAL_AREA_STYLE = { viewTransitionName: DEAL_AREA_VT } as CSSProperties;
+
+// Rolagem lembrada (sessionStorage = só esta aba): entrar num negócio e
+// voltar ao funil reabre cada coluna — e a fileira de etapas — onde estavam.
+const SCROLL_KEY_PREFIX = "kanban-scroll:";
+function readSavedScroll(key: string): number | null {
+  try {
+    const raw = sessionStorage.getItem(SCROLL_KEY_PREFIX + key);
+    const value = raw == null ? NaN : Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+function saveScroll(key: string, value: number) {
+  try {
+    if (value > 0) sessionStorage.setItem(SCROLL_KEY_PREFIX + key, String(Math.round(value)));
+    else sessionStorage.removeItem(SCROLL_KEY_PREFIX + key);
+  } catch {
+    // Armazenamento indisponível (aba anônima/bloqueado): só não lembra.
+  }
+}
+
+function stageColumnElement(stageId: string) {
+  return document.querySelector<HTMLElement>(`[data-stage-column="${CSS.escape(stageId)}"]`);
+}
+
+/**
+ * Roda `update` dentro de uma View Transition. `focusBefore`/`focusAfter`:
+ * coluna do funil (fechado) que faz par com a coluna expandida — antes de
+ * expandir ou depois de recolher. Sem suporte no navegador ou com "reduzir
+ * movimento" ligado, só aplica a mudança (sem animação).
+ */
+function animateKanbanLayout(update: () => void, focus?: { before?: string | null; after?: string | null }) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+  if (typeof doc.startViewTransition !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return;
+  }
+  const marked: HTMLElement[] = [];
+  const mark = (stageId: string | null | undefined, reveal: boolean) => {
+    const el = stageId ? stageColumnElement(stageId) : null;
+    if (!el || el.style.getPropertyValue("view-transition-name")) return;
+    if (reveal) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    el.style.setProperty("view-transition-name", FOCUS_STAGE_VT);
+    marked.push(el);
+  };
+  mark(focus?.before, false);
+  const root = document.documentElement;
+  root.classList.add("kanban-vt");
+  const transition = doc.startViewTransition(() => {
+    flushSync(update);
+    mark(focus?.after, true);
+  });
+  transition.finished.finally(() => {
+    root.classList.remove("kanban-vt");
+    // A mesma coluna (mesmo nó do DOM) passa do funil para o modo expandido:
+    // se agora ela é a expandida, o nome continua sendo dela.
+    for (const el of marked) if (el.dataset.expanded !== "true") el.style.removeProperty("view-transition-name");
+  });
+}
 // Precisa bater EXATAMENTE com os valores iniciais dos useState de
 // search/ownerFilter/sourceFilter/jobTitleFilter/noValueOnly/sort logo
 // abaixo — é contra isso que o filtro restaurado do localStorage é
@@ -333,6 +406,68 @@ export function KanbanBoard({
   // Força uma busca completa depois de uma ação em massa (mesma porta de
   // entrada do `reloadToken` que vem do pai, ver o efeito de busca abaixo).
   const [bulkReloadToken, setBulkReloadToken] = useState(0);
+
+  // Etapa expandida: a coluna ocupa a tela com a lista de negócios e o
+  // negócio clicado abre ao lado (components/deals/deal-panel.tsx), sem trocar
+  // de página. Fica na URL (?etapa=&negocio=) para sobreviver ao F5.
+  const searchParams = useSearchParams();
+  const [expandedStageIdRaw, setExpandedStageId] = useState<string | null>(() => searchParams.get("etapa"));
+  const [openDealIdRaw, setOpenDealId] = useState<string | null>(() => searchParams.get("negocio"));
+  // Etapa que não existe neste funil (troca de funil, link velho) = nada expandido.
+  const expandedStageId = expandedStageIdRaw && stages.some((s) => s.id === expandedStageIdRaw) ? expandedStageIdRaw : null;
+  const openDealId = expandedStageId ? openDealIdRaw : null;
+
+  // Lidos pelos handlers estáveis abaixo (sem entrar nas deps do memo).
+  const expandedStageIdRef = useRef(expandedStageId);
+  const openDealIdRef = useRef(openDealId);
+  useEffect(() => {
+    expandedStageIdRef.current = expandedStageId;
+    openDealIdRef.current = openDealId;
+  });
+
+  const expandStage = useCallback((stageId: string) => {
+    trackUse("pipeline.etapa.expandir");
+    animateKanbanLayout(
+      () => {
+        setExpandedStageId(stageId);
+        setOpenDealId(null);
+      },
+      { before: stageId },
+    );
+  }, []);
+  const collapseStage = useCallback(() => {
+    const leaving = expandedStageIdRef.current;
+    animateKanbanLayout(
+      () => {
+        setExpandedStageId(null);
+        setOpenDealId(null);
+      },
+      { after: leaving },
+    );
+  }, []);
+  const openDealInPanel = useCallback((dealId: string) => {
+    const current = openDealIdRef.current;
+    if (current === dealId) return;
+    trackUse("pipeline.etapa.abrir-negocio");
+    // 1º negócio: o painel entra com a transição. Trocando entre negócios, o
+    // próprio painel cuida da troca (sem mexer no layout).
+    if (current) setOpenDealId(dealId);
+    else animateKanbanLayout(() => setOpenDealId(dealId));
+  }, []);
+  const closeDealPanel = useCallback(() => {
+    animateKanbanLayout(() => setOpenDealId(null));
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (expandedStageId) params.set("etapa", expandedStageId);
+    else params.delete("etapa");
+    if (openDealId) params.set("negocio", openDealId);
+    else params.delete("negocio");
+    const qs = params.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
+  }, [expandedStageId, openDealId]);
 
   function clearSelection() {
     setSelectedIds(new Set());
@@ -753,10 +888,101 @@ export function KanbanBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipelineId]);
 
+  // --- Etapa expandida -------------------------------------------------------
+  const expandedDeals = expandedStageId ? (dealsByStage[expandedStageId] ?? EMPTY_DEALS) : EMPTY_DEALS;
+  const openDealIndex = openDealId ? expandedDeals.findIndex((d) => d.id === openDealId) : -1;
+  const expandedStageIndex = expandedStageId ? stages.findIndex((s) => s.id === expandedStageId) : -1;
+
+  const goToStage = useCallback(
+    (offset: -1 | 1) => {
+      const target = stages[expandedStageIndex + offset];
+      if (!target) return;
+      animateKanbanLayout(() => {
+        setExpandedStageId(target.id);
+        setOpenDealId(null);
+      });
+    },
+    [stages, expandedStageIndex],
+  );
+
+  const stepOpenDeal = useCallback(
+    (offset: -1 | 1) => {
+      if (expandedDeals.length === 0) return;
+      // Nada aberto (ou o aberto saiu da etapa): começa pela ponta da lista.
+      const from = openDealIndex === -1 ? (offset === 1 ? -1 : expandedDeals.length) : openDealIndex;
+      const target = expandedDeals[from + offset];
+      if (target) openDealInPanel(target.id);
+      // Chegando no fim do que já carregou, já pede o próximo lote.
+      if (expandedStageId && offset === 1 && from + offset >= expandedDeals.length - 3) {
+        const total = countByStage[expandedStageId] ?? expandedDeals.length;
+        if (expandedDeals.length < total && !loadingMoreStages.has(expandedStageId)) handleLoadMore(expandedStageId);
+      }
+    },
+    [expandedDeals, openDealIndex, openDealInPanel, expandedStageId, countByStage, loadingMoreStages, handleLoadMore],
+  );
+
+  // Teclado no modo expandido: ↑/↓ troca de negócio, Esc fecha o negócio e
+  // depois a etapa. Nunca enquanto se digita ou com uma janela aberta por cima.
+  useEffect(() => {
+    if (!expandedStageId) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='listbox'], [role='menu']")) return;
+      if (document.querySelector("[aria-modal='true'], [data-card-menu]")) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        stepOpenDeal(e.key === "ArrowDown" ? 1 : -1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (openDealId) closeDealPanel();
+        else collapseStage();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expandedStageId, openDealId, stepOpenDeal, collapseStage, closeDealPanel]);
+
+  // Salvou algo no negócio aberto ao lado (etapa, valor, tarefa...): o cartão
+  // na lista precisa refletir — e sair da coluna, se mudou de etapa.
+  useEffect(() => {
+    if (!expandedStageId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    function onChanged() {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setBulkReloadToken((t) => t + 1), 700);
+    }
+    window.addEventListener(DATA_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener(DATA_CHANGED_EVENT, onChanged);
+      if (timer) clearTimeout(timer);
+    };
+  }, [expandedStageId]);
+
   // Mede até o limite real do próprio painel. Usar window.innerHeight aqui
   // incluía áreas externas ao <main> (como a navegação mobile e seus
   // paddings), fazendo a última borda da coluna terminar fora da área útil.
   const rowRef = useRef<HTMLDivElement>(null);
+  // Fileira de etapas: volta para a mesma rolagem horizontal (uma vez, ao
+  // montar). Expandida, a fileira não rola — nada a guardar.
+  const pendingRowScrollRef = useRef<number | null | undefined>(undefined);
+  const rowScrollKey = `row:${pipelineId}`;
+  useLayoutEffect(() => {
+    if (!filtersReady || expandedStageId) return;
+    const el = rowRef.current;
+    if (!el) return;
+    if (pendingRowScrollRef.current === undefined) pendingRowScrollRef.current = readSavedScroll(rowScrollKey);
+    const target = pendingRowScrollRef.current;
+    if (target != null) el.scrollLeft = target;
+    pendingRowScrollRef.current = null;
+  }, [filtersReady, expandedStageId, rowScrollKey]);
+  const handleRowScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (expandedStageIdRef.current || pendingRowScrollRef.current !== null) return;
+      saveScroll(rowScrollKey, e.currentTarget.scrollLeft);
+    },
+    [rowScrollKey],
+  );
   const [rowHeight, setRowHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = rowRef.current;
@@ -1315,6 +1541,7 @@ export function KanbanBoard({
           // pintura já mede antes de exibir, useLayoutEffect); antes disso
           // continua flex-1 como fallback.
           style={rowHeight != null ? { height: rowHeight, flex: "0 0 auto" } : undefined}
+          onScroll={handleRowScroll}
           className="scrollbar-thin flex min-h-0 flex-1 gap-4 overflow-x-auto pb-4"
         >
           {!filtersReady ? (
@@ -1324,6 +1551,72 @@ export function KanbanBoard({
             <div className="flex w-full items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-neutral-300 dark:text-neutral-700" />
             </div>
+          ) : expandedStageId ? (
+            // Etapa expandida: só ela, larga, com o negócio aberto ao lado.
+            (() => {
+              const stage = stages[expandedStageIndex];
+              const prevStage = stages[expandedStageIndex - 1] ?? null;
+              const nextStage = stages[expandedStageIndex + 1] ?? null;
+              const total = countByStage[stage.id] ?? expandedDeals.length;
+              return (
+                <>
+                  <StageColumn
+                    key={stage.id}
+                    stage={stage}
+                    deals={expandedDeals}
+                    total={total}
+                    sumValue={sumByStage[stage.id] ?? 0}
+                    withTaskCount={withTaskByStage[stage.id] ?? 0}
+                    loadingMore={loadingMoreStages.has(stage.id)}
+                    onLoadMore={handleLoadMore}
+                    disabled={pending}
+                    activeDealId={activeDeal?.id ?? null}
+                    selectionMode={selectionMode}
+                    selectedIds={selectedIds}
+                    onToggleSelect={toggleSelect}
+                    onToggleSelectAll={toggleSelectAllStage}
+                    onCardContextMenu={openCardMenu}
+                    selectingAll={selectingAllStage === stage.id}
+                    expanded
+                    onToggleExpand={collapseStage}
+                    openedDealId={openDealId}
+                    onOpenDeal={openDealInPanel}
+                    prevStageName={prevStage?.name ?? null}
+                    nextStageName={nextStage?.name ?? null}
+                    onGoToStage={goToStage}
+                  />
+                  {openDealId ? (
+                    <DealPanel
+                      dealId={openDealId}
+                      position={openDealIndex >= 0 ? { index: openDealIndex, total } : null}
+                      onPrev={openDealIndex > 0 ? () => stepOpenDeal(-1) : null}
+                      onNext={openDealIndex >= 0 && openDealIndex < total - 1 ? () => stepOpenDeal(1) : null}
+                      onClose={closeDealPanel}
+                      style={DEAL_AREA_STYLE}
+                    />
+                  ) : (
+                    <div
+                      style={DEAL_AREA_STYLE}
+                      className="kanban-fallback-enter flex min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-neutral-200 px-6 text-center dark:border-neutral-800">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-light ring-1 ring-brand/10 dark:ring-brand/15">
+                        <PanelRightOpen className="h-5 w-5 text-brand" strokeWidth={1.75} />
+                      </div>
+                      <p className="mt-3 text-sm font-medium text-neutral-700 dark:text-neutral-300">Escolha um negócio da lista</p>
+                      <p className="mt-1 max-w-xs text-sm text-neutral-500 dark:text-neutral-400">
+                        Ele abre aqui ao lado, com tudo: atividades, tarefas, dados e conversa.
+                      </p>
+                      <p className="mt-4 flex items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-500">
+                        <kbd className="rounded border border-neutral-300 px-1.5 py-0.5 font-sans dark:border-neutral-700">↑</kbd>
+                        <kbd className="rounded border border-neutral-300 px-1.5 py-0.5 font-sans dark:border-neutral-700">↓</kbd>
+                        navegam pela lista ·
+                        <kbd className="rounded border border-neutral-300 px-1.5 py-0.5 font-sans dark:border-neutral-700">Esc</kbd>
+                        volta ao funil
+                      </p>
+                    </div>
+                  )}
+                </>
+              );
+            })()
           ) : (
             stages.map((stage) => (
               <StageColumn
@@ -1343,6 +1636,7 @@ export function KanbanBoard({
                 onToggleSelectAll={toggleSelectAllStage}
                 onCardContextMenu={openCardMenu}
                 selectingAll={selectingAllStage === stage.id}
+                onToggleExpand={expandStage}
               />
             ))
           )}
@@ -1437,7 +1731,14 @@ export function KanbanBoard({
               <Link
                 href={`/negocios/${cardMenu.dealId}`}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
-                onClick={() => setCardMenu(null)}
+                onClick={(e) => {
+                  // Com a etapa expandida, abre ao lado em vez de trocar de tela.
+                  if (expandedStageId && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                    e.preventDefault();
+                    openDealInPanel(cardMenu.dealId);
+                  }
+                  setCardMenu(null);
+                }}
               >
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                 Abrir negócio
@@ -1534,6 +1835,13 @@ const StageColumn = memo(function StageColumn({
   onToggleSelectAll,
   onCardContextMenu,
   selectingAll,
+  expanded = false,
+  onToggleExpand,
+  openedDealId = null,
+  onOpenDeal,
+  prevStageName = null,
+  nextStageName = null,
+  onGoToStage,
 }: {
   stage: Stage;
   deals: Deal[];
@@ -1554,6 +1862,17 @@ const StageColumn = memo(function StageColumn({
   /** Botão direito num card (o menu é desenhado pelo KanbanBoard). Identidade estável, senão derruba o memo() desta coluna. */
   onCardContextMenu: (e: React.MouseEvent, stageId: string, deal: Deal) => void;
   selectingAll: boolean;
+  /** Etapa aberta em tela cheia (lista + negócio ao lado). */
+  expanded?: boolean;
+  /** Fechada: expande esta etapa. Expandida: volta ao funil. Identidade estável (memo). */
+  onToggleExpand?: (stageId: string) => void;
+  /** Negócio aberto no painel ao lado — destacado na lista. */
+  openedDealId?: string | null;
+  /** Expandida: clicar no cartão abre o negócio ao lado em vez de trocar de tela. */
+  onOpenDeal?: (dealId: string) => void;
+  prevStageName?: string | null;
+  nextStageName?: string | null;
+  onGoToStage?: (offset: -1 | 1) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled });
   const hasMore = deals.length < total;
@@ -1599,12 +1918,35 @@ const StageColumn = memo(function StageColumn({
     loadMoreRequestedRef.current = false;
   }, [deals.length]);
 
+  // Rolagem lembrada da coluna (ver readSavedScroll). Se a pessoa tinha ido
+  // além do que carrega de início, a coluna vai buscando os lotes seguintes
+  // (o próprio "carregar mais" do scroll) até chegar lá.
+  // undefined = ainda não leu o que estava guardado; null = nada a restaurar.
+  const restoreTargetRef = useRef<number | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (restoreTargetRef.current === undefined) restoreTargetRef.current = readSavedScroll(stage.id);
+    const target = restoreTargetRef.current;
+    const el = scrollRef.current;
+    if (target == null || !el) return;
+    el.scrollTop = target;
+    setScrollTop(el.scrollTop);
+    if (el.scrollTop >= target - 4 || !hasMore) restoreTargetRef.current = null;
+  }, [deals.length, hasMore, stage.id]);
+  // Mexeu na coluna enquanto ela voltava sozinha: a pessoa manda, para de restaurar.
+  const cancelRestore = useCallback(() => {
+    restoreTargetRef.current = null;
+  }, []);
+
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       const el = e.currentTarget;
       const top = el.scrollTop;
       if (scrollRaf.current != null) cancelAnimationFrame(scrollRaf.current);
-      scrollRaf.current = requestAnimationFrame(() => setScrollTop(top));
+      scrollRaf.current = requestAnimationFrame(() => {
+        setScrollTop(top);
+        // Durante a volta automática as posições intermediárias não contam.
+        if (restoreTargetRef.current == null) saveScroll(stage.id, top);
+      });
 
       if (hasMore && !loadingMore && !loadMoreRequestedRef.current) {
         const distanceToBottom = el.scrollHeight - (top + el.clientHeight);
@@ -1645,6 +1987,18 @@ const StageColumn = memo(function StageColumn({
     }
   }, [hasMore, loadingMore, onLoadMore, stage.id, deals.length, viewportHeight]);
 
+  // Negócio aberto ao lado (setas ↑/↓ inclusive) sempre visível na lista.
+  useEffect(() => {
+    if (!expanded || !openedDealId) return;
+    const el = scrollRef.current;
+    const index = deals.findIndex((d) => d.id === openedDealId);
+    if (!el || index === -1) return;
+    const top = index * ROW_HEIGHT;
+    const bottom = top + ROW_HEIGHT - CARD_GAP;
+    if (top < el.scrollTop) el.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTo({ top: bottom - el.clientHeight + 12, behavior: "smooth" });
+  }, [expanded, openedDealId, deals]);
+
   // Só monta no DOM os cartões (com listener de drag, avatar etc.) que estão
   // dentro ou perto da área visível da coluna — sem isso, uma etapa com
   // milhares de negócios montava todos de uma vez, mesmo os que nunca
@@ -1663,7 +2017,12 @@ const StageColumn = memo(function StageColumn({
   return (
     <div
       ref={setNodeRef}
-      className={`relative isolate flex min-h-0 w-64 shrink-0 flex-col overflow-hidden rounded-lg border transition-colors ${
+      data-stage-column={stage.id}
+      data-expanded={expanded ? "true" : undefined}
+      style={expanded ? FOCUS_STAGE_STYLE : undefined}
+      className={`relative isolate flex min-h-0 shrink-0 flex-col overflow-hidden rounded-lg border transition-colors ${
+        expanded ? "kanban-fallback-enter w-72 lg:w-[300px] xl:w-[340px]" : "w-64"
+      } ${
         blackNovember
           ? isOver
             ? "border-violet-500 bg-violet-100/80 ring-1 ring-violet-500 dark:border-violet-400/80 dark:bg-[#201d28] dark:ring-violet-400/70"
@@ -1674,7 +2033,19 @@ const StageColumn = memo(function StageColumn({
       }`}
     >
       {blackNovember && <div className="pipeline-black-november-reflection pointer-events-none absolute inset-x-[-18%] top-0 z-0 h-[26%]" aria-hidden="true" />}
-      <div className="relative z-10 flex shrink-0 items-center gap-2 px-3 py-2.5">
+      <div className={`relative z-10 flex shrink-0 items-center gap-2 py-2.5 ${expanded ? "pr-2 pl-1.5" : "pr-2 pl-3"}`}>
+        {expanded && onGoToStage && (
+          <button
+            type="button"
+            onClick={() => onGoToStage(-1)}
+            disabled={!prevStageName}
+            className="icon-btn h-6 w-6 shrink-0 !p-0 disabled:invisible"
+            title={prevStageName ? `Etapa anterior: ${prevStageName}` : undefined}
+            aria-label="Etapa anterior"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        )}
         {selectionMode ? (
           // Ocupa o lugar do pontinho colorido da etapa em vez de somar mais
           // um controle na fileira — o cabeçalho da coluna tem 256px e já
@@ -1735,6 +2106,40 @@ const StageColumn = memo(function StageColumn({
         >
           {total}
         </span>
+        {expanded && onGoToStage && (
+          <button
+            type="button"
+            onClick={() => onGoToStage(1)}
+            disabled={!nextStageName}
+            className="icon-btn h-6 w-6 shrink-0 !p-0 disabled:invisible"
+            title={nextStageName ? `Próxima etapa: ${nextStageName}` : undefined}
+            aria-label="Próxima etapa"
+          >
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        )}
+        {onToggleExpand && (
+          // Sempre visível (não só no hover): mostra que toda etapa expande.
+          <button
+            type="button"
+            onClick={() => onToggleExpand(stage.id)}
+            // Tablet e computador (md = 768px+); no celular o botão nem existe.
+            // Já expandida (ex.: link aberto no celular), o de voltar aparece sempre.
+            className={`group/expand h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors duration-200 ${expanded ? "inline-flex" : "hidden md:inline-flex"} ${
+              expanded
+                ? "bg-neutral-200/80 text-neutral-700 hover:bg-neutral-300/80 hover:text-neutral-900 dark:bg-neutral-700/60 dark:text-neutral-200 dark:hover:bg-neutral-700 dark:hover:text-white"
+                : "text-neutral-400 hover:bg-neutral-200/80 hover:text-neutral-800 dark:text-neutral-500 dark:hover:bg-neutral-700/60 dark:hover:text-neutral-100"
+            }`}
+            title={expanded ? "Voltar ao funil (Esc)" : `Expandir ${stage.name}`}
+            aria-label={expanded ? "Voltar ao funil" : `Expandir a etapa ${stage.name}`}
+          >
+            {expanded ? (
+              <Minimize2 className="h-3.5 w-3.5 transition-transform duration-300 ease-smooth group-hover/expand:scale-90" strokeWidth={2} />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5 transition-transform duration-300 ease-smooth group-hover/expand:scale-110" strokeWidth={2} />
+            )}
+          </button>
+        )}
       </div>
       {healthPct !== null && (
         // % sempre visível ao lado (não só no title/hover) — numa coluna com
@@ -1778,6 +2183,9 @@ const StageColumn = memo(function StageColumn({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onWheel={cancelRestore}
+        onTouchStart={cancelRestore}
+        onPointerDown={cancelRestore}
         className="scrollbar-thin relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 pb-4"
       >
         {deals.length === 0 && (
@@ -1797,6 +2205,8 @@ const StageColumn = memo(function StageColumn({
                 selected={selectedIds.has(deal.id)}
                 onToggleSelect={onToggleSelect}
                 onContextMenu={onCardContextMenu}
+                opened={expanded && deal.id === openedDealId}
+                onOpen={expanded ? onOpenDeal : undefined}
               />
             </div>
           ))}
@@ -1832,6 +2242,19 @@ function formatTaskDue(urgency: TaskUrgency, dueAt: Deal["nextTaskDueAt"]): stri
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
+// Etapa expandida: mouse parado ~150 ms num cartão já começa a buscar o
+// negócio (ver prefetchDealView) — o clique costuma abrir na hora. Passar o
+// mouse correndo pela lista não dispara nada.
+let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+function startPrefetch(dealId: string) {
+  if (prefetchTimer) clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(() => prefetchDealView(dealId), 150);
+}
+function cancelPrefetch() {
+  if (prefetchTimer) clearTimeout(prefetchTimer);
+  prefetchTimer = null;
+}
+
 // memo: sem isso, o rAF-throttle do scroll (acima) perde metade do valor —
 // StageColumn ainda re-renderiza a cada frame rolado, e todo cartão visível
 // re-renderizaria junto mesmo sem nenhuma prop sua ter mudado de verdade.
@@ -1844,6 +2267,8 @@ const DealCard = memo(function DealCard({
   selected = false,
   onToggleSelect,
   onContextMenu,
+  opened = false,
+  onOpen,
 }: {
   deal: Deal;
   stageId?: string;
@@ -1861,6 +2286,10 @@ const DealCard = memo(function DealCard({
    * Ausente no card do DragOverlay (que é só a cópia que segue o mouse).
    */
   onContextMenu?: (e: React.MouseEvent, stageId: string, deal: Deal) => void;
+  /** Aberto no painel ao lado (etapa expandida). */
+  opened?: boolean;
+  /** Etapa expandida: clique abre ao lado (Ctrl/Cmd+clique continua abrindo em outra aba). */
+  onOpen?: (dealId: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: deal.id,
@@ -1891,7 +2320,9 @@ const DealCard = memo(function DealCard({
           ? blackNovember
             ? "ring-2 ring-violet-600 dark:ring-violet-400"
             : "ring-2 ring-neutral-900 dark:ring-white"
-          : ""
+          : opened
+            ? "!border-brand ring-2 ring-brand/30 shadow-md dark:ring-brand/40"
+            : ""
       }`}
     >
       {selectionMode && stageId && onToggleSelect && (
@@ -2056,7 +2487,23 @@ const DealCard = memo(function DealCard({
       onContextMenu={openMenu}
       className="touch-manipulation"
     >
-      <Link href={`/negocios/${deal.id}`} onClick={(e) => isDragging && e.preventDefault()}>
+      <Link
+        href={`/negocios/${deal.id}`}
+        aria-current={opened ? "true" : undefined}
+        onMouseEnter={onOpen ? () => startPrefetch(deal.id) : undefined}
+        onMouseLeave={onOpen ? cancelPrefetch : undefined}
+        onClick={(e) => {
+          if (isDragging) {
+            e.preventDefault();
+            return;
+          }
+          if (onOpen && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+            e.preventDefault();
+            cancelPrefetch();
+            onOpen(deal.id);
+          }
+        }}
+      >
         {content}
       </Link>
     </div>
