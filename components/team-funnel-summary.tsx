@@ -1,22 +1,22 @@
+import type { ReactNode } from "react";
 import { BarChart3 } from "lucide-react";
 import { ExpectationFunnel } from "@/components/charts/expectation-funnel";
 import { formatCurrency } from "@/lib/format";
+import type { FunnelTotals } from "@/lib/goals/consultant-funnel";
 
-export type FunnelTotals = {
-  calls: number;
-  visits: number;
-  hotDeals: number;
-  sales: number;
-};
+export type { FunnelTotals };
 
 /**
  * Visão agregada — soma de TODOS os consultores (e líderes) no escopo de
- * quem olha, não um consultor só. Só pra Dono/Gerente (ver `showAggregate`
- * em team-manager.tsx) — pedido explícito: "ver o total de todas as
- * equipes juntas, uma visão diferente". Mesmo visual de
- * ConsultantFunnelDisplay (triângulo fixo + cor por desempenho), mas sem o
- * alternador mês/dia (não faz sentido somar "por dia" de gente com mês
- * ainda incompleto de forma útil aqui) e sem editar nada — é só leitura.
+ * quem olha, não um consultor só. Mesmo visual de ConsultantFunnelDisplay
+ * (triângulo fixo + cor por desempenho), mas sem o alternador mês/dia (não
+ * faz sentido somar "por dia" de gente com mês ainda incompleto de forma
+ * útil aqui) e sem editar nada — é só leitura. `eyebrow`/`title` mudam
+ * conforme quem olha (Dono/Gerente = "todas as equipes juntas"; Supervisor =
+ * a própria equipe — ver relatorios/page.tsx). `accent`: destaque visual
+ * (borda/fundo da marca) — pedido explícito pra dar mais atenção à
+ * funcionalidade em Relatórios; em Equipes (onde fica ao lado de outros
+ * cards de edição) continua neutro.
  */
 export function TeamFunnelSummary({
   totalTargetValue,
@@ -25,6 +25,10 @@ export function TeamFunnelSummary({
   callsPerDayTotal,
   expectation,
   real,
+  eyebrow = "Visão geral",
+  title = "Todas as equipes juntas",
+  accent = false,
+  action,
 }: {
   totalTargetValue: number;
   consultantsWithGoal: number;
@@ -32,6 +36,10 @@ export function TeamFunnelSummary({
   callsPerDayTotal: number;
   expectation: FunnelTotals;
   real: FunnelTotals;
+  eyebrow?: string;
+  title?: string;
+  accent?: boolean;
+  action?: ReactNode;
 }) {
   function ratio(target: number, actual: number): number {
     return target > 0 ? Math.min(1, actual / target) : 1;
@@ -57,17 +65,30 @@ export function TeamFunnelSummary({
   ];
 
   return (
-    <div className="card space-y-4 p-4 sm:p-5">
+    <div
+      className={
+        accent
+          ? "card space-y-4 border-brand/30 bg-brand/[0.04] p-4 sm:p-5 dark:border-brand/25 dark:bg-brand/[0.07]"
+          : "card space-y-4 p-4 sm:p-5"
+      }
+    >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 dark:bg-neutral-800">
-          <BarChart3 className="h-5 w-5 text-neutral-500 dark:text-neutral-400" strokeWidth={2} />
+        <div
+          className={
+            accent
+              ? "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand/15 dark:bg-brand/20"
+              : "flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 dark:bg-neutral-800"
+          }
+        >
+          <BarChart3 className={accent ? "h-5 w-5 text-brand" : "h-5 w-5 text-neutral-500 dark:text-neutral-400"} strokeWidth={2} />
         </div>
-        <div className="min-w-0">
-          <p className="text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500">
-            Visão geral
+        <div className="min-w-0 flex-1">
+          <p className={accent ? "text-xs font-medium tracking-wide text-brand uppercase" : "text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500"}>
+            {eyebrow}
           </p>
-          <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">Todas as equipes juntas</h2>
+          <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">{title}</h2>
         </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">

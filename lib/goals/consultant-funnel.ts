@@ -250,6 +250,52 @@ export async function setConsultantFunnelGoals(
   );
 }
 
+export type FunnelTotals = {
+  calls: number;
+  visits: number;
+  hotDeals: number;
+  sales: number;
+};
+
+export type FunnelAggregate = {
+  totalTargetValue: number;
+  consultantsWithGoal: number;
+  totalConsultants: number;
+  callsPerDayTotal: number;
+  expectation: FunnelTotals;
+  real: FunnelTotals;
+};
+
+/**
+ * Soma TODOS os consultores (e líderes) de uma lista de `ConsultantFunnelEntry`
+ * já no escopo de quem pede — usada tanto por Equipes (edição) quanto por
+ * Relatórios (só leitura), pra nunca ter duas contas divergentes do mesmo
+ * "total de todas as equipes juntas". Só entra na soma quem TEM meta+expectativa
+ * definida pra este mês (`totalConsultants` continua contando todo mundo, com ou sem meta).
+ */
+export function aggregateFunnelEntries(entries: ConsultantFunnelEntry[]): FunnelAggregate {
+  const withGoal = entries.filter((e) => e.goal && e.expectation);
+  const sum = (pick: (e: ConsultantFunnelEntry) => number) => withGoal.reduce((total, e) => total + pick(e), 0);
+  return {
+    totalTargetValue: sum((e) => e.goal!.targetValue),
+    consultantsWithGoal: withGoal.length,
+    totalConsultants: entries.length,
+    callsPerDayTotal: sum((e) => e.expectation!.callsPerDay),
+    expectation: {
+      calls: sum((e) => e.expectation!.calls),
+      visits: sum((e) => e.expectation!.visits),
+      hotDeals: sum((e) => e.expectation!.hotDeals),
+      sales: sum((e) => e.expectation!.sales),
+    },
+    real: {
+      calls: sum((e) => e.real.calls),
+      visits: sum((e) => e.real.visits),
+      hotDeals: sum((e) => e.real.hotDeals),
+      sales: sum((e) => e.real.sales),
+    },
+  };
+}
+
 /**
  * Limpa a meta do mês corrente de um ou vários consultores de uma vez —
  * pedido explícito do usuário: às vezes o Supervisor quer "deixar limpo,

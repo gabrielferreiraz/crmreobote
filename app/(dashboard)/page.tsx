@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowUpRight, Briefcase, TrendingUp, Users, Inbox, ArrowRight } from "lucide-react";
+import { ArrowUpRight, Briefcase, TrendingUp, Users, Inbox, ArrowRight, Target } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { STALE_DEAL_DAYS, STALE_DEAL_ALERT_DAYS } from "@/lib/stale";
@@ -414,9 +414,21 @@ export default async function HomePage() {
         </div>
       </div>
 
+      {/* Destaque de propósito (borda/fundo da marca, ícone maior) — pedido
+          explícito: dar mais atenção a essa funcionalidade no Início, não só
+          mais um card neutro entre os outros. Mesmo tratamento visual em
+          Relatórios (ver app/(dashboard)/relatorios/page.tsx). */}
       {isMemberForFunnel && ownFunnel && (
-        <div className="card p-4 sm:p-5">
-          <h2 className="mb-3 text-sm font-medium text-neutral-700 dark:text-neutral-300">Funil de Expectativa</h2>
+        <div className="card border-brand/30 bg-brand/[0.04] p-4 sm:p-5 dark:border-brand/25 dark:bg-brand/[0.07]">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand/15 dark:bg-brand/20">
+              <Target className="h-5 w-5 text-brand" strokeWidth={2} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium tracking-wide text-brand uppercase">Meta do mês</p>
+              <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Funil de Expectativa</h2>
+            </div>
+          </div>
           <ConsultantFunnelDisplay
             goal={ownFunnel.goal}
             expectation={ownFunnel.expectation}

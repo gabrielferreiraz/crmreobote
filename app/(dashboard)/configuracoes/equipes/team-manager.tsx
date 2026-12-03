@@ -15,7 +15,7 @@ import { TeamFunnelSummary } from "@/components/team-funnel-summary";
 import { requestJson } from "@/lib/client-request";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import type { ExpectationFunnel } from "@/lib/goals/funnel-calc";
-import type { RealFunnelCounts } from "@/lib/goals/consultant-funnel";
+import { aggregateFunnelEntries, type RealFunnelCounts } from "@/lib/goals/consultant-funnel";
 
 type FunnelEntry = {
   consultant: { id: string; name: string };
@@ -92,29 +92,9 @@ export function TeamManager({
   // Soma simples dos valores JÁ ARREDONDADOS de cada consultor (não
   // recalcula nada a partir de uma meta/ticket médio somados — cada um tem
   // sua própria conversão e arredondamento, somar os resultados finais é o
-  // jeito certo de chegar no total da equipe/organização).
-  const entriesWithGoal = (funnelEntries ?? []).filter((e) => e.goal && e.expectation);
-  const aggregate =
-    showAggregate && funnelEntries !== null
-      ? {
-          totalTargetValue: entriesWithGoal.reduce((sum, e) => sum + e.goal!.targetValue, 0),
-          consultantsWithGoal: entriesWithGoal.length,
-          totalConsultants: funnelEntries!.length,
-          callsPerDayTotal: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.callsPerDay, 0),
-          expectation: {
-            calls: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.calls, 0),
-            visits: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.visits, 0),
-            hotDeals: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.hotDeals, 0),
-            sales: entriesWithGoal.reduce((sum, e) => sum + e.expectation!.sales, 0),
-          },
-          real: {
-            calls: entriesWithGoal.reduce((sum, e) => sum + e.real.calls, 0),
-            visits: entriesWithGoal.reduce((sum, e) => sum + e.real.visits, 0),
-            hotDeals: entriesWithGoal.reduce((sum, e) => sum + e.real.hotDeals, 0),
-            sales: entriesWithGoal.reduce((sum, e) => sum + e.real.sales, 0),
-          },
-        }
-      : null;
+  // jeito certo de chegar no total da equipe/organização). Mesma função que
+  // Relatórios usa, pra nunca ter duas contas divergentes do mesmo total.
+  const aggregate = showAggregate && funnelEntries !== null ? aggregateFunnelEntries(funnelEntries) : null;
 
   const supervisors = members.filter((m) => m.role === "SUPERVISOR");
   const managers = members.filter((m) => m.role === "MANAGER");

@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Trophy, XCircle, CalendarCheck, Percent, UsersRound, Clock, Activity, UserCheck, Wallet, PhoneCall, FileText, FileCheck2, ListTodo } from "lucide-react";
+import { Trophy, XCircle, CalendarCheck, Percent, UsersRound, Clock, Activity, UserCheck, Wallet, PhoneCall, FileText, FileCheck2, ListTodo, Target } from "lucide-react";
 import { auth } from "@/lib/auth";
+import { runWithTenant } from "@/lib/tenant-context";
 import { formatCurrency } from "@/lib/format";
+import { listConsultantFunnels, aggregateFunnelEntries } from "@/lib/goals/consultant-funnel";
+import { ConsultantFunnelDisplay } from "@/components/consultant-funnel-display";
+import { TeamFunnelSummary } from "@/components/team-funnel-summary";
 import { EmptyState } from "@/components/empty-state";
 import { Avatar } from "@/components/avatar";
 import { DonutChart } from "@/components/charts/donut-chart";
@@ -236,10 +240,20 @@ export default async function RelatoriosPage({
     orgWide: orgWideAdmin,
     topic: activeTopic,
   });
-  const [currentUserPhotoUrl, commercialData] = await Promise.all([
+  // Funil de Expectativa não respeita filtro de período/pipeline (é sempre o
+  // mês corrente, igual à meta geral acima) — mesmo escopo "quem gerencia
+  // quem" já usado em Equipes (ver lib/team-scope.ts); pra consultor, a
+  // própria função já devolve só o próprio registro.
+  const funnelEntriesPromise = runWithTenant(organizationId, () =>
+    listConsultantFunnels(organizationId, userId, session!.user.role),
+  );
+  const [currentUserPhotoUrl, commercialData, funnelEntries] = await Promise.all([
     currentUserPhotoUrlPromise,
     commercialDataPromise,
+    funnelEntriesPromise,
   ]);
+  const ownFunnelEntry = isMember ? funnelEntries.find((e) => e.consultant.id === userId) ?? null : null;
+  const funnelAggregate = !isMember ? aggregateFunnelEntries(funnelEntries) : null;
 
   const {
     pipelines,
@@ -596,6 +610,58 @@ export default async function RelatoriosPage({
         topSellerRevenueShare={topSellerRevenueShare}
         revenueTrendDaily={revenueTrendDaily}
       />
+
+      {/* ─── Funil de Expectativa — pedido explícito: dar mais atenção a
+           essa funcionalidade aqui e no Início (não só em Configurações →
+           Equipes). Logo no topo da aba que abre primeiro ("Resumo"), com
+           destaque visual (cor da marca), igual ao Início. Sempre o mês
+           corrente, nunca os filtros de período/pipeline acima. Consultor vê
+           o próprio funil; Supervisor, a própria equipe somada; Gerente/Dono,
+           todas as equipes juntas — mesmo escopo de Equipes, só leitura
+           aqui (o link abaixo leva pra editar). ── */}
+      {isMember ? (
+        ownFunnelEntry && (
+          <div className="card border-brand/30 bg-brand/[0.04] p-4 sm:p-5 dark:border-brand/25 dark:bg-brand/[0.07]">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand/15 dark:bg-brand/20">
+                <Target className="h-5 w-5 text-brand" strokeWidth={2} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium tracking-wide text-brand uppercase">Meta do mês</p>
+                <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Funil de Expectativa</h2>
+              </div>
+            </div>
+            <ConsultantFunnelDisplay
+              goal={ownFunnelEntry.goal}
+              expectation={ownFunnelEntry.expectation}
+              real={ownFunnelEntry.real}
+              businessDays={ownFunnelEntry.businessDays}
+            />
+          </div>
+        )
+      ) : (
+        funnelAggregate && (
+          <TeamFunnelSummary
+            accent
+            eyebrow={isSupervisor ? "Minha equipe" : "Meta do mês"}
+            title={isSupervisor ? "Funil de Expectativa da equipe" : "Funil de Expectativa — todas as equipes"}
+            totalTargetValue={funnelAggregate.totalTargetValue}
+            consultantsWithGoal={funnelAggregate.consultantsWithGoal}
+            totalConsultants={funnelAggregate.totalConsultants}
+            callsPerDayTotal={funnelAggregate.callsPerDayTotal}
+            expectation={funnelAggregate.expectation}
+            real={funnelAggregate.real}
+            action={
+              <Link
+                href="/configuracoes/equipes"
+                className="text-xs font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
+              >
+                Editar metas por consultor →
+              </Link>
+            }
+          />
+        )
+      )}
 
       {/* ─── Visão geral ────────────────────────────────────────────── */}
       <section className="space-y-6">
