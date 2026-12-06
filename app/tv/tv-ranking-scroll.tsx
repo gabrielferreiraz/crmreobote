@@ -14,8 +14,9 @@ type RankingUser = { id: string; name: string; image: string | null; total: numb
 const STATIC_MS = 15_000;
 /** Descida até o último e volta até o primeiro — 25s cada, fechando o ciclo
  * total em 65s junto com STATIC_MS acima. Depois disso recomeça sozinho do
- * topo (ver o ramo "Ciclo fechou" abaixo): esta tela agora vive inteira na
- * tela do Ranking do mês (app/tv/ranking-view.tsx), que não a tira do ar. */
+ * topo (ver o ramo "Ciclo fechou" abaixo): este componente só aparece dentro
+ * da TV rotativa (app/tv-rotativo/[code], via tv-view.tsx), nos 3 minutos em
+ * que ela mostra o Ranking do mês completo — ela mesma não tira isso do ar. */
 const SCROLL_DOWN_MS = 25_000;
 const SCROLL_UP_MS = 25_000;
 
@@ -49,9 +50,9 @@ const GOLD_TOTAL = 1_000_000;
  * limita o tamanho da lista é a consulta (ver getTvRanking em
  * lib/tv-dashboard.ts), não este componente.
  *
- * `hideHeader`: a tela do Ranking do mês (ranking-view.tsx) já tem cabeçalho
- * próprio (logo + título + mês), então esconde o "Ranking do mês" daqui pra
- * não aparecer duas vezes. */
+ * `hideHeader`: a TV rotativa (tv-view.tsx) já tem cabeçalho próprio (logo +
+ * título + mês) por cima do painel inteiro, então esconde o "Ranking do mês"
+ * daqui pra não aparecer duas vezes. */
 export function TvRankingScroll({ ranking, hideHeader = false }: { ranking: RankingUser[]; hideHeader?: boolean }) {
   /** Janela recortada (altura fixa, overflow escondido). */
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -90,9 +91,9 @@ export function TvRankingScroll({ ranking, hideHeader = false }: { ranking: Rank
       } else if (elapsed < STATIC_MS + SCROLL_DOWN_MS + SCROLL_UP_MS) {
         progress = 1 - easeInOutCubic((elapsed - STATIC_MS - SCROLL_DOWN_MS) / SCROLL_UP_MS);
       } else {
-        // Ciclo fechou — recomeça do topo. Esta tela agora fica de pé o tempo
-        // todo (ver app/tv/ranking-view.tsx), então é ISSO que mantém o vai-e-
-        // vem contínuo, não mais uma troca de tela por fora.
+        // Ciclo fechou — recomeça do topo. Enquanto a TV rotativa estiver
+        // nos 3 minutos do Ranking do mês, este componente fica montado o
+        // tempo todo, então é ISSO que mantém o vai-e-vem contínuo.
         start = now;
         progress = 0;
       }

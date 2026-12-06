@@ -21,7 +21,7 @@ import type { $Enums } from "@/app/generated/prisma/client";
  * na prática.
  *
  * `kind` diz QUAL tela este código pode abrir (ver TvDisplayLinkKind no
- * schema): app/t/[code] pede DASHBOARD, app/r/[code] pede RANKING. Um código
+ * schema): app/t/[code] pede DASHBOARD, app/tv-rotativo/[code] pede RANKING. Um código
  * de um tipo NUNCA autentica o outro — é o que impede que o código da TV
  * principal (a que cliente enxerga) abra o Ranking do mês. Padrão DASHBOARD
  * pra manter idêntico o comportamento de quem já chamava sem o 3º argumento.

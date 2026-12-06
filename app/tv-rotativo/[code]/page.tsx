@@ -13,9 +13,9 @@ export const metadata = {
  * Versão pública (sem login) da TV rotativa — pro aparelho da parede, que não
  * mantém sessão: é a TV principal, só que o painel da direita alterna (2 min / 3 min)
  * entre o painel com o pódio e o Ranking do mês completo (ver TvView, prop fullRanking). A credencial é o
- * código do tipo RANKING (Configurações → TV), o mesmo de /r/CÓDIGO: como esta
- * tela mostra a lista de todos que venderam, só quem já tem acesso ao ranking
- * completo a abre. O código do painel que cliente enxerga (/t/CÓDIGO) não serve.
+ * código do tipo RANKING (Configurações → TV): como esta tela mostra a lista
+ * de todos que venderam, só quem já tem acesso ao ranking completo a abre.
+ * O código do painel que cliente enxerga (/t/CÓDIGO) não serve.
  */
 export default async function TvRotativoPublicPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;

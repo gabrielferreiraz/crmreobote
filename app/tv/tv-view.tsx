@@ -32,9 +32,10 @@ type WinSale = { id: string; name: string; image: string | null; value: number }
 // abaixo), num "bento" de tamanhos variados em vez de retângulos idênticos
 // empilhados: hero pra vendas do mês, última venda, tiras pro funil, pódio
 // de verdade pro ranking, e o churrascômetro numa barra full-width embaixo.
-// O pódio é só dos 3 PRIMEIROS: a lista completa de quem vendeu no mês vive
-// numa TV interna à parte (app/tv/ranking-view.tsx), porque esta tela fica à
-// vista de cliente e não deve expor o resto do time.
+// O pódio é só dos 3 PRIMEIROS: a lista completa de quem vendeu no mês só
+// aparece quando este componente recebe rankingCode+fullRanking (TV rotativa,
+// app/tv-rotativo/[code]) — na TV que fica à vista de cliente (app/t/[code]),
+// sem essas props, nunca expõe o resto do time.
 const AD_DURATION_MS = 10000;
 // Intervalo do refresh de métricas (venda nova, ranking, funil, etc.) —
 // 15s: rápido o bastante pra uma venda nova (ou uma venda desfeita — ver
@@ -62,9 +63,6 @@ const DAILY_RELOAD_HOUR = 4;
 // acontece quando uma venda de verdade acontece).
 const RANKING_SPIN_INTERVAL_MS = 5 * 60 * 1000;
 const RANKING_SPIN_VISIBLE_MS = 6000;
-// (Antes o painel alternava entre estes cards e uma tela cheia com o Ranking
-// do mês inteiro — top 10 com rolagem. Essa lista completa saiu daqui: ver
-// app/tv/ranking-view.tsx e o comentário em getTvRanking, lib/tv-dashboard.ts.)
 // Carrossel de SÓ 2 cards do painel (Última venda e Ranking — ver
 // renderLastSaleContent/renderRankingContent no componente abaixo, cada um
 // com seu próprio slide independente) — alterna entre o conteúdo normal de

@@ -3961,8 +3961,9 @@ model TvDashboardConfig {
  * mesmo padrão soft-revoke do ApiKey).
  */
 // Qual tela um código de link público abre. DASHBOARD = a TV principal (/t/CÓDIGO,
-// a que fica à vista de cliente); RANKING = o Ranking do mês, uma TV interna à
-// parte (/r/CÓDIGO, ver app/r/[code]/page.tsx). Códigos SEPARADOS de propósito:
+// a que fica à vista de cliente); RANKING = a TV rotativa (/tv-rotativo/CÓDIGO,
+// ver app/tv-rotativo/[code]/page.tsx), que alterna entre o painel normal e o
+// Ranking do mês completo. Códigos SEPARADOS de propósito:
 // o ranking mostra quanto cada consultor vendeu e não pode aparecer numa tela
 // que cliente enxerga (pedido da diretoria, 09/2026) — se os dois usassem o
 // mesmo código, quem tivesse o da TV principal abriria o ranking também.

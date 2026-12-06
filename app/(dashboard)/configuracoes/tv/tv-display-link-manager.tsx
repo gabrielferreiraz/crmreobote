@@ -44,10 +44,10 @@ const KIND_CONFIG: Record<
       "Qualquer TV usando esse código para de mostrar o dashboard imediatamente. Não pode ser desfeito — só gerando um novo depois.",
   },
   RANKING: {
-    title: "Link público do Ranking do mês",
+    title: "Link público da TV rotativa (Ranking do mês)",
     description:
-      "Pra abrir o Ranking do mês (todos os consultores que venderam) numa TV interna, separada do dashboard principal — que fica à vista de cliente e por isso não mostra ranking. O código tem só 3 caracteres, fácil de digitar no controle, e fica visível aqui embaixo caso precise digitar de novo. É um código DIFERENTE do da TV principal: um não abre o outro. Gerar um novo substitui o anterior, que para de funcionar na hora.",
-    path: "r",
+      "Pra abrir numa TV interna a tela que alterna sozinha entre o painel normal e o Ranking do mês completo (todos os consultores que venderam) — separada do dashboard principal, que fica à vista de cliente e por isso não mostra ranking. O código tem só 3 caracteres, fácil de digitar no controle, e fica visível aqui embaixo caso precise digitar de novo. É um código DIFERENTE do da TV principal: um não abre o outro. Gerar um novo substitui o anterior, que para de funcionar na hora.",
+    path: "tv-rotativo",
     emptyLabel: "Nenhum código do Ranking gerado ainda.",
     revokeDescription:
       "Qualquer TV usando esse código para de mostrar o Ranking imediatamente. Não pode ser desfeito — só gerando um novo depois.",
@@ -85,7 +85,8 @@ function CopyField({ value, mono = false }: { value: string; mono?: boolean }) {
 /**
  * Gerenciamento do link público (sem login) da TV — `kind` diz de qual dos
  * dois (ver KIND_CONFIG acima): DASHBOARD abre em app/t/[code]/page.tsx,
- * RANKING abre em app/r/[code]/page.tsx. Tudo abaixo vale igual pros dois
+ * RANKING abre em app/tv-rotativo/[code]/page.tsx (painel + Ranking do mês
+ * alternando sozinhos). Tudo abaixo vale igual pros dois
  * (rota no nível raiz do site, o mais curta possível — pedido
  * explícito: não é só o código que precisa ser fácil de digitar no
  * controle remoto, o endereço inteiro também). Código curto de propósito

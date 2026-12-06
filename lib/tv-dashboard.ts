@@ -119,7 +119,7 @@ export async function getTvMetrics(organizationId: string) {
       // Ranking (pódio) — SÓ os 3 primeiros vão pro payload desta TV, que fica à
       // vista de cliente (pedido da diretoria, 09/2026): a lista completa de
       // quem vendeu no mês, inclusive quem ainda não fechou nada, vive em
-      // getTvRanking, servido só na TV interna (app/r/[code]). O corte é AQUI,
+      // getTvRanking, servido só na TV interna (app/tv-rotativo/[code]). O corte é AQUI,
       // no servidor — mandar todo mundo e só esconder na tela deixaria o resto
       // do time no navegador da TV.
       const rankingPromise = computeMonthRanking(organizationId, monthStart, "podium");
@@ -416,8 +416,8 @@ async function computeMonthRanking(organizationId: string, monthStart: Date, whe
 
 /**
  * Ranking do mês COMPLETO — TODOS os consultores que fecharam venda no mês
- * corrente, do que mais vendeu pro que menos. Servido só pela tela interna do
- * Ranking (link público de código próprio em app/r/[code], sem login). A TV
+ * corrente, do que mais vendeu pro que menos. Servido só pela TV rotativa
+ * interna (link público de código próprio em app/tv-rotativo/[code], sem login). A TV
  * principal mostra só o PÓDIO (top 3, ver getTvMetrics acima e o comentário lá
  * sobre o corte no servidor): a diretoria não quer que um cliente que
  * esteja na Reobote enxergue, por exemplo, que um consultor ainda não fechou

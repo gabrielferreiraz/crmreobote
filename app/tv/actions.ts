@@ -41,8 +41,9 @@ export async function fetchTvMetrics(publicCode?: string) {
 }
 
 /**
- * Busca do Ranking do mês pra tela app/r/[code] (ver app/tv/ranking-view.tsx).
- * SEM login, de propósito (pedido explícito: a TV do ranking nunca faz login) —
+ * Busca do Ranking do mês pra TV rotativa (app/tv-rotativo/[code], ver
+ * app/tv/tv-view.tsx, prop fullRanking). SEM login, de propósito (pedido
+ * explícito: a TV do ranking nunca faz login) —
  * a única credencial é o código do link, validado aqui como tipo RANKING: um
  * código da TV principal (DASHBOARD) NÃO serve pra buscar o ranking, e
  * vice-versa (ver requireTvLink em lib/require-tv-link.ts). É essa checagem,
@@ -63,8 +64,8 @@ export async function fetchTvRanking(publicCode: string) {
 
 /**
  * Métricas do painel (pódio etc.) pra TV rotativa PÚBLICA (app/tv-rotativo/
- * [code]). A credencial é o código do tipo RANKING — o mesmo que já dá acesso à
- * lista completa em /r/CÓDIGO —, então quem chega aqui já podia ver o ranking.
+ * [code]). A credencial é o código do tipo RANKING — o mesmo que já dá acesso
+ * ao ranking completo —, então quem chega aqui já podia ver o ranking.
  * O código do painel comum (DASHBOARD, a TV que cliente enxerga) NÃO serve.
  */
 export async function fetchTvMetricsByRankingCode(rankingCode: string) {
