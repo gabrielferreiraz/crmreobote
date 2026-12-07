@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { requireTvLink } from "@/lib/require-tv-link";
-import { getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
+import { getTvConfig, getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
 import { TvShell } from "@/components/tv-shell";
 import { TvView } from "../../tv/tv-view";
 
@@ -21,13 +21,15 @@ export const metadata = {
  * app/tv/layout.tsx — usa TvShell (components/tv-shell.tsx) direto, a MESMA
  * moldura visual, só chamada explicitamente aqui.
  *
- * Mostra o painel normal alternando com o Ranking do mês completo (pedido
- * explícito, 12/2026 — revoga o pedido anterior da diretoria de manter o
- * ranking só numa TV interna): qualquer código válido, DASHBOARD ou RANKING
- * (ver TvDisplayLinkKind no schema), abre a MESMA coisa aqui. Os dois tipos
- * continuam existindo só pra dar um código independente a cada TV/aparelho
- * (cada um revogável sem derrubar o outro) — não há mais distinção de
- * conteúdo entre eles.
+ * Mostra o painel normal, e OPCIONALMENTE alterna com o Ranking do mês
+ * completo — TvDashboardConfig.showMonthlyRankingOnTv (Configurações → TV),
+ * ligado por padrão. Pedido explícito, 12/2026: "o pódio de 3 pessoas e o
+ * ranking do mês são coisas separadas... tudo opcional", depois de revogar
+ * o pedido anterior da diretoria de manter o ranking só numa TV interna.
+ * Qualquer código válido, DASHBOARD ou RANKING (ver TvDisplayLinkKind no
+ * schema), abre a MESMA coisa aqui — os dois tipos continuam existindo só
+ * pra dar um código independente a cada TV/aparelho (cada um revogável sem
+ * derrubar o outro), não pra distinguir conteúdo.
  *
  * organizationId nunca vem de parâmetro nenhum além do próprio código —
  * requireTvLink resolve ele no banco (hash do código → organização), mesmo
@@ -56,7 +58,11 @@ export default async function TvPublicPage({ params }: { params: Promise<{ code:
     );
   }
 
-  const [metrics, ranking] = await Promise.all([getTvMetrics(organizationId), getTvRanking(organizationId)]);
+  const [metrics, config] = await Promise.all([getTvMetrics(organizationId), getTvConfig(organizationId)]);
+  // Só busca o ranking quando o interruptor está ligado — sem isso, TvView
+  // recebe fullRanking=undefined e nunca entra no rodízio (ver `rotating`
+  // em tv-view.tsx), ficando só no painel normal.
+  const ranking = config.showMonthlyRankingOnTv ? await getTvRanking(organizationId) : undefined;
 
   return (
     <TvShell>

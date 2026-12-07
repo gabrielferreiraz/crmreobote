@@ -28,6 +28,11 @@ export async function getTvConfig(organizationId: string) {
         churrascometroTarget: config?.churrascometroTarget || 0,
         selectedStageIds: (config?.selectedStageIds as string[]) || [],
         visibleWidgets: (config?.visibleWidgets as string[]) || ["sales_summary","churrascometro","last_sale","funnels","ranking"],
+        // Independente do pódio (widget "ranking" acima, top 3): liga o
+        // rodízio da TV pública com o Ranking do mês completo (ver
+        // app/t/[code]/page.tsx). Default true = comportamento de antes
+        // deste interruptor existir.
+        showMonthlyRankingOnTv: config?.showMonthlyRankingOnTv ?? true,
         birthdaySlide: parseTvBirthdaySlide(config?.birthdaySlide),
       };
     });
@@ -40,6 +45,7 @@ export async function getTvConfig(organizationId: string) {
       churrascometroTarget: 0,
       selectedStageIds: [],
       visibleWidgets: ["sales_summary","churrascometro","last_sale","funnels","ranking"],
+      showMonthlyRankingOnTv: true,
       birthdaySlide: parseTvBirthdaySlide(null),
     };
   }

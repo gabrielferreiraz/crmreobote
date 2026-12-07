@@ -20,11 +20,17 @@ export function TvConfigForm({
   initialAdsUrls,
   initialVisibleWidgets,
   initialSelectedStageIds,
+  initialShowMonthlyRankingOnTv,
   allStages,
 }: {
   initialAdsUrls: string[];
   initialVisibleWidgets: string[];
   initialSelectedStageIds: string[];
+  /** Independente do pódio (que é só mais um item de visibleWidgets, top 3):
+   * liga o rodízio da TV pública com o Ranking do mês completo. Pedido
+   * explícito, 12/2026: "o pódio de 3 pessoas e o ranking do mês são coisas
+   * separadas... tudo opcional". */
+  initialShowMonthlyRankingOnTv: boolean;
   /** pipelineName vem junto pra poder agrupar — organização com mais de um
    * funil repete nome de etapa (ex.: "Prospecção" em vários funis), uma
    * lista plana fica ambígua sobre qual etapa é de qual funil. */
@@ -48,6 +54,7 @@ export function TvConfigForm({
 
   const [visibleWidgets, setVisibleWidgets] = useState<string[]>(initialVisibleWidgets);
   const [selectedStageIds, setSelectedStageIds] = useState<string[]>(initialSelectedStageIds);
+  const [showMonthlyRankingOnTv, setShowMonthlyRankingOnTv] = useState(initialShowMonthlyRankingOnTv);
 
   // Lista suspensa (fechada por padrão) em vez da lista de etapas cravada
   // direto na página — com vários funis, a lista plana passava de 20 linhas
@@ -160,6 +167,7 @@ export function TvConfigForm({
         adsUrls,
         selectedStageIds,
         visibleWidgets,
+        showMonthlyRankingOnTv,
       });
       if (result && !result.success) {
         setMessage({ tone: "error", title: result.error || "Erro ao salvar." });
@@ -217,6 +225,30 @@ export function TvConfigForm({
               </label>
             ))}
           </div>
+        </div>
+
+        {/* Ranking do mês completo — independente do pódio acima (que é só
+           os 3 primeiros). Separado de propósito: liga/desliga se a TV
+           pública alterna com a lista de todos que venderam no mês. */}
+        <div className="rounded-md bg-neutral-50 p-4 dark:bg-neutral-800/50">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={showMonthlyRankingOnTv}
+              onChange={(e) => setShowMonthlyRankingOnTv(e.target.checked)}
+              className="mt-0.5 rounded border-neutral-300 text-blue-600 focus:ring-blue-600"
+            />
+            <span>
+              <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                Alternar com o Ranking do mês completo
+              </span>
+              <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                Com isto ligado, a TV pública (link em Configurações → TV, mais abaixo) passa um tempo mostrando o
+                painel normal e outro tempo mostrando a lista de todos que venderam no mês — não só o pódio dos 3
+                primeiros. Desligado, a TV fica só no painel normal, igual ao pódio.
+              </span>
+            </span>
+          </label>
         </div>
 
         {/* Etapas do Funil */}

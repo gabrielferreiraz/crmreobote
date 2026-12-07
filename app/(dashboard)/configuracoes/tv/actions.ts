@@ -13,10 +13,15 @@ export async function saveTvConfig({
   adsUrls,
   selectedStageIds,
   visibleWidgets,
+  showMonthlyRankingOnTv,
 }: {
   adsUrls: string[];
   selectedStageIds: string[];
   visibleWidgets: string[];
+  /** Independente do pódio (que é só mais um item de visibleWidgets): liga
+   * o rodízio da TV pública com o Ranking do mês completo — ver
+   * app/t/[code]/page.tsx. */
+  showMonthlyRankingOnTv: boolean;
 }) {
   try {
     // Só Dono/Gerente (mesmo nível que já gera o link público da TV): a TV
@@ -31,6 +36,9 @@ export async function saveTvConfig({
     // organização (é o que o upload gera); link externo colado virava imagem
     // de terceiro exibida pro cliente.
     if (!Array.isArray(adsUrls) || !Array.isArray(selectedStageIds) || !Array.isArray(visibleWidgets)) {
+      return { success: false, error: "Dados inválidos." };
+    }
+    if (typeof showMonthlyRankingOnTv !== "boolean") {
       return { success: false, error: "Dados inválidos." };
     }
     if (adsUrls.length > MAX_ADS || visibleWidgets.length > MAX_WIDGETS) {
@@ -66,8 +74,8 @@ export async function saveTvConfig({
 
       await prisma.tvDashboardConfig.upsert({
         where: { organizationId },
-        update: { adsUrls, selectedStageIds: stageIds, visibleWidgets },
-        create: { organizationId, adsUrls, selectedStageIds: stageIds, visibleWidgets },
+        update: { adsUrls, selectedStageIds: stageIds, visibleWidgets, showMonthlyRankingOnTv },
+        create: { organizationId, adsUrls, selectedStageIds: stageIds, visibleWidgets, showMonthlyRankingOnTv },
       });
       return { success: true as const };
     });

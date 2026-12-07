@@ -96,6 +96,7 @@ export default async function TvConfigPage() {
         initialAdsUrls={config.adsUrls}
         initialVisibleWidgets={config.visibleWidgets}
         initialSelectedStageIds={config.selectedStageIds}
+        initialShowMonthlyRankingOnTv={config.showMonthlyRankingOnTv}
         allStages={stages}
       />
       <TvBirthdaySection

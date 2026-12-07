@@ -3932,6 +3932,14 @@ model TvDashboardConfig {
   churrascometroTarget Float    @default(0)
   selectedStageIds     Json     @default("[]")
   visibleWidgets       Json     @default("[\"sales_summary\",\"churrascometro\",\"last_sale\",\"funnels\",\"ranking\"]")
+  // Interruptor independente do pódio (que é só um dos `visibleWidgets`
+  // acima, top 3): liga/desliga a TV pública (/t/CÓDIGO) alternar com o
+  // Ranking do mês completo (todos que venderam). Pedido explícito, 12/2026:
+  // "o pódio de 3 pessoas e o ranking do mês são coisas separadas... tudo
+  // opcional". Default true pra não mudar o comportamento de quem já estava
+  // usando a TV unificada antes deste interruptor existir (ver
+  // app/t/[code]/page.tsx).
+  showMonthlyRankingOnTv Boolean @default(true)
   // Slide "Feliz aniversário" no carrossel de anúncios da TV, no dia do
   // aniversário de cada consultor (User.birthDate):
   // { backgroundUrl?: string; photos?: { [userId]: string } } — URLs do
