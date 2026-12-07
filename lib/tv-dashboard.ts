@@ -116,12 +116,11 @@ export async function getTvMetrics(organizationId: string) {
         _sum: { value: true, grossValue: true },
       });
 
-      // Ranking (pódio) — SÓ os 3 primeiros vão pro payload desta TV, que fica à
-      // vista de cliente (pedido da diretoria, 09/2026): a lista completa de
-      // quem vendeu no mês, inclusive quem ainda não fechou nada, vive em
-      // getTvRanking, servido só na TV interna (app/tv-rotativo/[code]). O corte é AQUI,
-      // no servidor — mandar todo mundo e só esconder na tela deixaria o resto
-      // do time no navegador da TV.
+      // Ranking (pódio) — SÓ os 3 primeiros vão pro payload destas métricas; a
+      // lista completa de quem vendeu no mês, inclusive quem ainda não fechou
+      // nada, vive em getTvRanking (buscada separadamente, ver app/t/[code]).
+      // O corte é AQUI, no servidor — mandar todo mundo e só esconder na tela
+      // deixaria o resto do time no navegador da TV.
       const rankingPromise = computeMonthRanking(organizationId, monthStart, "podium");
 
       // 2. Última venda — só de consultor ATIVO (pula pra próxima venda mais
@@ -416,12 +415,11 @@ async function computeMonthRanking(organizationId: string, monthStart: Date, whe
 
 /**
  * Ranking do mês COMPLETO — TODOS os consultores que fecharam venda no mês
- * corrente, do que mais vendeu pro que menos. Servido só pela TV rotativa
- * interna (link público de código próprio em app/tv-rotativo/[code], sem login). A TV
- * principal mostra só o PÓDIO (top 3, ver getTvMetrics acima e o comentário lá
- * sobre o corte no servidor): a diretoria não quer que um cliente que
- * esteja na Reobote enxergue, por exemplo, que um consultor ainda não fechou
- * nada no mês.
+ * corrente, do que mais vendeu pro que menos. Servido pela TV pública
+ * (link público de código próprio em app/t/[code], sem login), que alterna
+ * sozinha entre isto e o PÓDIO (top 3, ver getTvMetrics acima). Pedido
+ * explícito de 12/2026, que revogou a restrição anterior da diretoria
+ * (09/2026) de manter essa lista fora da TV que fica à vista de cliente.
  *
  * Mesmas regras que o ranking sempre teve:
  * - só time ATUAL (ex-consultor nunca aparece, mesmo tendo vendido antes de

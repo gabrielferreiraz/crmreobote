@@ -20,12 +20,13 @@ import { requireTvLink } from "@/lib/require-tv-link";
  * chamador.
  *
  * `publicCode` (opcional): quem chama a partir do link público (ver
- * app/t/[code]/page.tsx, tv-view.tsx#publicCode) não tem sessão nenhuma —
+ * app/t/[code]/page.tsx, tv-view.tsx#rankingCode) não tem sessão nenhuma —
  * o dispositivo de TV não faz login. Nesse caso resolve organizationId pelo
  * código (requireTvLink, com rate limit por IP) em vez da sessão. Continua
  * sendo o SERVIDOR quem decide qual organização, nunca um id que o cliente
  * mande — mesmo cuidado do parágrafo acima, só que pra uma 2ª origem
- * possível de chamada.
+ * possível de chamada. Qualquer código válido (DASHBOARD ou RANKING) serve
+ * — os dois tipos abrem a mesma tela hoje (ver requireTvLink).
  */
 export async function fetchTvMetrics(publicCode?: string) {
   if (publicCode) {
@@ -41,36 +42,20 @@ export async function fetchTvMetrics(publicCode?: string) {
 }
 
 /**
- * Busca do Ranking do mês pra TV rotativa (app/tv-rotativo/[code], ver
+ * Busca do Ranking do mês completo pra TV pública (app/t/[code], ver
  * app/tv/tv-view.tsx, prop fullRanking). SEM login, de propósito (pedido
- * explícito: a TV do ranking nunca faz login) —
- * a única credencial é o código do link, validado aqui como tipo RANKING: um
- * código da TV principal (DASHBOARD) NÃO serve pra buscar o ranking, e
- * vice-versa (ver requireTvLink em lib/require-tv-link.ts). É essa checagem,
- * feita no servidor, que mantém o ranking fora do alcance de quem só tem
- * acesso à TV que cliente enxerga — esconder na tela não bastaria, uma Server
- * Action é chamável por qualquer requisição.
+ * explícito: a TV do ranking nunca faz login) — a única credencial é o
+ * código do link (qualquer um dos dois tipos, ver requireTvLink). É essa
+ * checagem, feita no servidor, que mantém o ranking fora do alcance de quem
+ * não tem nenhum dos dois códigos — esconder na tela não bastaria, uma
+ * Server Action é chamável por qualquer requisição.
  *
  * Por isso `publicCode` é OBRIGATÓRIO e não existe caminho por sessão logada
- * (como fetchTvMetrics tem): uma sessão qualquer, inclusive a de um aparelho
- * logado na TV principal, não consegue buscar o ranking.
+ * (como fetchTvMetrics tem).
  */
 export async function fetchTvRanking(publicCode: string) {
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const { ok, organizationId } = await requireTvLink(publicCode, ip, "RANKING");
+  const { ok, organizationId } = await requireTvLink(publicCode, ip);
   if (!ok || !organizationId) throw new Error("Código inválido ou revogado");
   return await getTvRanking(organizationId);
-}
-
-/**
- * Métricas do painel (pódio etc.) pra TV rotativa PÚBLICA (app/tv-rotativo/
- * [code]). A credencial é o código do tipo RANKING — o mesmo que já dá acesso
- * ao ranking completo —, então quem chega aqui já podia ver o ranking.
- * O código do painel comum (DASHBOARD, a TV que cliente enxerga) NÃO serve.
- */
-export async function fetchTvMetricsByRankingCode(rankingCode: string) {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const { ok, organizationId } = await requireTvLink(rankingCode, ip, "RANKING");
-  if (!ok || !organizationId) throw new Error("Código inválido ou revogado");
-  return await getTvMetrics(organizationId);
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { TrendingUp, Sparkles, Waypoints, Trophy, PartyPopper, Crown, Cake, ChevronLeft, ChevronRight } from "lucide-react";
 import { AnimatedFire } from "@/components/animated-fire";
 // import { ReoboteLogo } from "@/components/reobote-logo"; // desligado — ver comentário de LOGO_ASPECT_RATIO mais abaixo
-import { fetchTvMetrics, fetchTvMetricsByRankingCode, fetchTvRanking } from "./actions";
+import { fetchTvMetrics, fetchTvRanking } from "./actions";
 import { TvRankingScroll } from "./tv-ranking-scroll";
 import type { getTvRanking } from "@/lib/tv-dashboard";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
@@ -32,10 +32,11 @@ type WinSale = { id: string; name: string; image: string | null; value: number }
 // abaixo), num "bento" de tamanhos variados em vez de retângulos idênticos
 // empilhados: hero pra vendas do mês, última venda, tiras pro funil, pódio
 // de verdade pro ranking, e o churrascômetro numa barra full-width embaixo.
-// O pódio é só dos 3 PRIMEIROS: a lista completa de quem vendeu no mês só
-// aparece quando este componente recebe rankingCode+fullRanking (TV rotativa,
-// app/tv-rotativo/[code]) — na TV que fica à vista de cliente (app/t/[code]),
-// sem essas props, nunca expõe o resto do time.
+// O pódio (card de métricas) é só dos 3 PRIMEIROS; a lista completa de quem
+// vendeu no mês aparece quando este componente recebe rankingCode+fullRanking
+// — app/t/[code] (a TV pública, inclusive a que fica à vista de cliente)
+// sempre passa os dois, então sempre alterna entre as duas. Só a versão
+// LOGADA (app/tv/page.tsx, sem código nenhum) fica só no pódio.
 const AD_DURATION_MS = 10000;
 // Intervalo do refresh de métricas (venda nova, ranking, funil, etc.) —
 // 15s: rápido o bastante pra uma venda nova (ou uma venda desfeita — ver
@@ -139,19 +140,18 @@ function formatShortDate(date: Date): string {
 
 export function TvView({
   initialMetrics,
-  publicCode,
   rankingCode,
   fullRanking,
 }: {
   initialMetrics: Metrics;
-  /** Só quando montado a partir do link público (ver
-   * app/t/[code]/page.tsx) — sem sessão nenhuma pra repetir a cada refresh,
-   * o polling abaixo precisa levar o código junto pra fetchTvMetrics saber
-   * de qual organização buscar (ver app/tv/actions.ts). */
-  publicCode?: string;
-  /** Só na TV rotativa pública (app/tv-rotativo/[code]): a credencial é o código do RANKING, não o do painel. */
+  /** Só quando montado a partir do link público (ver app/t/[code]/page.tsx)
+   * — sem sessão nenhuma pra repetir a cada refresh, o polling abaixo
+   * precisa levar o código junto pra fetchTvMetrics/fetchTvRanking saberem
+   * de qual organização buscar (ver app/tv/actions.ts). Ausente só na versão
+   * logada (app/tv/page.tsx), que usa a sessão em vez de código. */
   rankingCode?: string;
-  /** TV rotativa (app/tv-rotativo/[code]): liga o rodízio painel ↔ Ranking do mês completo. Exige rankingCode. */
+  /** Liga o rodízio painel ↔ Ranking do mês completo (app/t/[code] sempre
+   * passa os dois juntos). Exige rankingCode. */
   fullRanking?: FullRanking;
 }) {
   const [metrics, setMetrics] = useState<Metrics>(initialMetrics);
@@ -344,7 +344,7 @@ export function TvView({
   // sozinho, sem precisar de nenhuma lógica extra pra "esconder" nada.
   useVisiblePoll(async () => {
     try {
-      const updated = await (rankingCode ? fetchTvMetricsByRankingCode(rankingCode) : fetchTvMetrics(publicCode));
+      const updated = await fetchTvMetrics(rankingCode);
       // Checa deploy novo ANTES de qualquer outra coisa — se mudou, só
       // recarrega e para por aqui; não faz sentido atualizar state pra
       // uma tela que já vai ser substituída pelo reload no instante

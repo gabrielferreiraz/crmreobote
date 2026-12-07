@@ -121,18 +121,20 @@ export async function POST(req: Request) {
       action: "TV_DISPLAY_LINK_CREATED",
       targetType: "TvDisplayLink",
       targetId: link.id,
-      // Ranking: o "prefixo" seria o código inteiro (3 caracteres) — não vai
-      // pro log de auditoria.
-      detail: kind === "RANKING" ? "Ranking do mês" : `TV principal · prefixo "${link.tokenPrefix}…"`,
+      // tokenPrefix agora É o código inteiro (ver generateTvDisplayLinkCode) —
+      // fica à mostra em Configurações → TV de propósito, mas o log de
+      // auditoria não é o lugar certo pra guardar o código em texto puro de
+      // novo, então nenhum dos dois tipos entra aqui.
+      detail: kind === "RANKING" ? "2º código da TV" : "TV principal",
       ip: getClientIp(req),
     });
 
-    // DASHBOARD (12 caracteres): displayCode só existe nesta resposta — nunca
-    // persistido (só o hash), nunca mais recuperável depois (mesmo padrão de
-    // mostrar-uma-vez de /api/api-keys). RANKING (3 caracteres): o código INTEIRO
-    // é o tokenPrefix, que fica gravado e visível pra OWNER/MANAGER em
-    // Configurações → TV — de propósito, quem precisa redigitar 3 caracteres na
-    // TV depois de um reinício não deveria ter que gerar outro.
+    // tokenPrefix é o código INTEIRO pros dois tipos (ver
+    // generateTvDisplayLinkCode) — fica gravado e visível pra OWNER/MANAGER
+    // em Configurações → TV de propósito (pedido explícito, 12/2026): quem
+    // precisa redigitar o código na TV depois de um reinício não deveria ter
+    // que gerar outro. displayCode é só o mesmo código formatado com traços,
+    // pra esta resposta.
     return NextResponse.json(
       { id: link.id, kind, tokenPrefix: link.tokenPrefix, displayCode, createdAt: link.createdAt },
       { status: 201 },

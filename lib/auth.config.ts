@@ -7,9 +7,10 @@ const AUTH_ONLY_PATHS = ["/login", "/register"];
 // documentação pública da API, pensada pra quem vai integrar (Make/Zapier/
 // gerador de leads) e nunca vai logar no CRM.
 //
-// "/t/" (com barra no fim, não só "/t") é o link público (sem login) do
-// dashboard da TV (ver app/t/[code]/page.tsx, lib/require-tv-link.ts) —
-// SEM isto aqui, o proxy (ver proxy.ts, o antigo middleware.ts nesta
+// "/t/" (com barra no fim, não só "/t") é o link público (sem login) da TV —
+// pódio alternando com o Ranking do mês completo (ver app/t/[code]/page.tsx,
+// lib/require-tv-link.ts); os dois tipos de código (TvDisplayLinkKind) abrem
+// a mesma rota. SEM isto aqui, o proxy (ver proxy.ts, o antigo middleware.ts nesta
 // versão do Next) barra a requisição ANTES dela sequer chegar na página,
 // redirecionando pra /login mesmo com o código certo — foi exatamente o
 // bug relatado ("o link público ainda assim pede login"): a página em si
@@ -48,13 +49,7 @@ const AUTH_ONLY_PATHS = ["/login", "/register"];
 // logado no CRM no mesmo navegador (a sessão passava escondida pra essa
 // requisição também). Relatado como "a logo não aparece só na TV" antes de
 // se descobrir a causa.
-// "/tv-rotativo/" (com barra) é o irmão de "/t/" pro Ranking do mês — a TV
-// interna que alterna sozinha entre pódio e ranking completo, aberta por
-// código do tipo PRÓPRIO (RANKING), que o código da TV principal não
-// consegue usar (ver requireTvLink em lib/require-tv-link.ts, app/tv-rotativo/
-// [code]/page.tsx). A barra no fim, de novo, evita casar por prefixo com
-// rotas futuras.
-const PUBLIC_PATHS = ["/docs", "/t/", "/tv-rotativo/", "/c/", "/partner-logos/", "/card-defaults/", "/images/"];
+const PUBLIC_PATHS = ["/docs", "/t/", "/c/", "/partner-logos/", "/card-defaults/", "/images/"];
 
 export const authConfig = {
   trustHost: true,

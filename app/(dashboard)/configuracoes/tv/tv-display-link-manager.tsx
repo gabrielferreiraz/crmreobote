@@ -20,9 +20,10 @@ type TvDisplayLink = {
 type LinkKind = "DASHBOARD" | "RANKING";
 
 /** Texto e endereço de cada um dos dois links — ver TvDisplayLinkKind no schema.
- * Dois códigos SEPARADOS de propósito: o Ranking do mês mostra quanto cada
- * consultor vendeu e não pode abrir a partir do código da TV principal (a que
- * cliente enxerga). */
+ * As duas abrem HOJE a mesma tela (pódio alternando com o Ranking do mês
+ * completo) no mesmo endereço (/t/CÓDIGO) — o único motivo de ainda serem
+ * dois cartões/códigos separados é dar um código PRÓPRIO a cada TV/aparelho,
+ * revogável sem afetar o outro. */
 const KIND_CONFIG: Record<
   LinkKind,
   {
@@ -37,20 +38,20 @@ const KIND_CONFIG: Record<
   DASHBOARD: {
     title: "Link público da TV",
     description:
-      "Pra abrir o dashboard num dispositivo de TV que não faz login (Smart TV, mini PC, Fire TV Stick etc.) — um código curto, fácil de digitar no controle remoto. Gerar um novo substitui o anterior, que para de funcionar na hora.",
+      "Pra abrir a TV (pódio alternando com o Ranking do mês completo) num dispositivo que não faz login (Smart TV, mini PC, Fire TV Stick etc.) — um código curto, fácil de digitar no controle remoto, que fica visível aqui embaixo sempre que precisar digitar de novo. Gerar um novo substitui o anterior, que para de funcionar na hora.",
     path: "t",
     emptyLabel: "Nenhum código gerado ainda.",
     revokeDescription:
-      "Qualquer TV usando esse código para de mostrar o dashboard imediatamente. Não pode ser desfeito — só gerando um novo depois.",
+      "Qualquer TV usando esse código para de abrir imediatamente. Não pode ser desfeito — só gerando um novo depois.",
   },
   RANKING: {
-    title: "Link público da TV rotativa (Ranking do mês)",
+    title: "2º link público da TV",
     description:
-      "Pra abrir numa TV interna a tela que alterna sozinha entre o painel normal e o Ranking do mês completo (todos os consultores que venderam) — separada do dashboard principal, que fica à vista de cliente e por isso não mostra ranking. O código tem só 3 caracteres, fácil de digitar no controle, e fica visível aqui embaixo caso precise digitar de novo. É um código DIFERENTE do da TV principal: um não abre o outro. Gerar um novo substitui o anterior, que para de funcionar na hora.",
-    path: "tv-rotativo",
-    emptyLabel: "Nenhum código do Ranking gerado ainda.",
+      "Mesma tela do link acima (pódio alternando com o Ranking do mês completo), com um código PRÓPRIO — útil pra uma 2ª TV, revogável sem afetar a primeira. O código tem só 3 caracteres, mais rápido de digitar no controle. Gerar um novo substitui o anterior, que para de funcionar na hora.",
+    path: "t",
+    emptyLabel: "Nenhum código gerado ainda.",
     revokeDescription:
-      "Qualquer TV usando esse código para de mostrar o Ranking imediatamente. Não pode ser desfeito — só gerando um novo depois.",
+      "Qualquer TV usando esse código para de abrir imediatamente. Não pode ser desfeito — só gerando um novo depois.",
   },
 };
 
@@ -84,19 +85,21 @@ function CopyField({ value, mono = false }: { value: string; mono?: boolean }) {
 
 /**
  * Gerenciamento do link público (sem login) da TV — `kind` diz de qual dos
- * dois (ver KIND_CONFIG acima): DASHBOARD abre em app/t/[code]/page.tsx,
- * RANKING abre em app/tv-rotativo/[code]/page.tsx (painel + Ranking do mês
- * alternando sozinhos). Tudo abaixo vale igual pros dois
- * (rota no nível raiz do site, o mais curta possível — pedido
- * explícito: não é só o código que precisa ser fácil de digitar no
- * controle remoto, o endereço inteiro também). Código curto de propósito
- * (12 caracteres, ver lib/tv-display-link.ts) — o formato anterior (token
- * de 54 caracteres, mesmo estilo de API key) provou ser impraticável de
- * digitar; o código continua só sendo mostrado uma vez, na hora de gerar,
- * nunca mais recuperável depois — mesmo cuidado do formato anterior e de
- * configuracoes/integracoes/api-keys-manager.tsx. "O" link é singular por
- * organização POR TIPO, não uma lista — gerar de novo já substitui
- * (revoga) o anterior daquele tipo, sem mexer no do outro.
+ * dois (ver KIND_CONFIG acima); os dois abrem app/t/[code]/page.tsx, a MESMA
+ * tela (pódio + Ranking do mês alternando sozinhos). Rota no nível raiz do
+ * site, o mais curta possível — pedido explícito: não é só o código que
+ * precisa ser fácil de digitar no controle remoto, o endereço inteiro
+ * também. Código curto de propósito (12 caracteres pro DASHBOARD, 3 pro
+ * RANKING, ver lib/tv-display-link.ts) — o formato anterior (token de 54
+ * caracteres, mesmo estilo de API key) provou ser impraticável de digitar.
+ *
+ * O código fica SEMPRE visível aqui embaixo (pedido explícito, 12/2026) —
+ * nenhum dos dois é "mostra uma vez e esquece" como configuracoes/
+ * integracoes/api-keys-manager.tsx; continua seguro pela entropia (ver
+ * lib/tv-display-link.ts) e pelo rate limit, não por estar escondido de
+ * quem já tem acesso a esta tela. "O" link é singular por organização POR
+ * TIPO, não uma lista — gerar de novo já substitui (revoga) o anterior
+ * daquele tipo, sem mexer no do outro.
  */
 export function TvDisplayLinkManager({ kind, initialLink }: { kind: LinkKind; initialLink: TvDisplayLink | null }) {
   const cfg = KIND_CONFIG[kind];
@@ -162,20 +165,15 @@ export function TvDisplayLinkManager({ kind, initialLink }: { kind: LinkKind; in
               <Tv className="h-4 w-4 text-neutral-500 dark:text-neutral-400" strokeWidth={2} />
             </div>
             <div className="min-w-0 flex-1">
-              {kind === "RANKING" ? (
-                // Código curto (3 caracteres) inteiro à vista — é o próprio
-                // tokenPrefix. Grande porque é pra ler e digitar na TV.
-                <p className="font-mono text-lg font-semibold tracking-widest text-neutral-900 dark:text-neutral-100">
-                  {link.tokenPrefix}
-                  <span className="ml-3 text-xs font-normal tracking-normal text-neutral-400 dark:text-neutral-500">
-                    endereço: /{cfg.path}/{link.tokenPrefix}
-                  </span>
-                </p>
-              ) : (
-                <p className="truncate font-mono text-sm text-neutral-700 dark:text-neutral-300">
-                  {link.tokenPrefix}…
-                </p>
-              )}
+              {/* Código inteiro sempre à vista (DASHBOARD e RANKING, ver
+                 comentário acima) — tokenPrefix já é o código completo pros
+                 dois. Grande porque é pra ler e digitar na TV. */}
+              <p className="break-all font-mono text-lg font-semibold tracking-widest text-neutral-900 dark:text-neutral-100">
+                {link.tokenPrefix}
+                <span className="ml-3 text-xs font-normal tracking-normal text-neutral-400 dark:text-neutral-500">
+                  endereço: /{cfg.path}/{link.tokenPrefix}
+                </span>
+              </p>
               <p className="text-xs text-neutral-400 dark:text-neutral-500">
                 Gerado por {link.createdByName} em {formatDateTime(link.createdAt)} · último acesso{" "}
                 {formatDateTime(link.lastUsedAt)}
@@ -219,9 +217,8 @@ export function TvDisplayLinkManager({ kind, initialLink }: { kind: LinkKind; in
         <Modal onClose={() => setReveal(null)} maxWidth="max-w-md">
           <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-neutral-100">Código gerado</h2>
           <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-            {kind === "RANKING"
-              ? "Qualquer código anterior já parou de funcionar. Este código continua visível em Configurações → TV, caso precise digitar de novo."
-              : "Anote ou copie agora — não será mostrado de novo. Qualquer código anterior já parou de funcionar."}
+            Qualquer código anterior já parou de funcionar. Este código continua visível em Configurações → TV, caso
+            precise digitar de novo.
           </p>
 
           <p className="field-label mb-1">Digite isso no controle da TV</p>

@@ -33,9 +33,13 @@ const CODE_LENGTH = 12;
  * pouco pra ser seguro só pela entropia (os 12 do dashboard são ~60 bits), então
  * quem segura a adivinhação é o limite de chutes errados em lib/tv-link-guard.ts
  * (ver lá o raciocínio inteiro). Não existe "grupo" de 4: um código de 3 se
- * mostra corrido ("K7X").
+ * mostra corrido ("K7X"). Exportado: lib/require-tv-link.ts usa o
+ * COMPRIMENTO do código (não mais o tipo/kind) pra decidir se aplica essa
+ * proteção extra — desde que os dois tipos de link passaram a abrir a MESMA
+ * tela (ver TvDisplayLinkKind no schema), não há mais um "kind" que
+ * restrinja qual tela cada código abre, só o comprimento de cada um.
  */
-const RANKING_CODE_LENGTH = 3;
+export const RANKING_CODE_LENGTH = 3;
 /** Grupos de 4 pra exibição ("K7XP-Q2M9-8ANW") — mais fácil de ler/digitar/
  * conferir em voz alta do que uma sequência corrida de 12 caracteres. */
 const GROUP_SIZE = 4;
@@ -77,8 +81,13 @@ export function generateTvDisplayLinkCode(kind: "DASHBOARD" | "RANKING" = "DASHB
   /** Com traço, pra exibir/copiar ("K7XP-Q2M9-8ANW") — funciona igual se
    * digitado sem os traços (ver normalizeTvDisplayLinkCode). */
   displayCode: string;
-  /** 1º grupo, pra UI de gestão mostrar sem expor o código inteiro de novo
-   * (mesmo espírito do keyPrefix de ApiKey). */
+  /** O código INTEIRO (não mais só o 1º grupo) — pedido explícito: o código
+   * fica à mostra em Configurações → TV sempre que precisar ser digitado de
+   * novo, pros dois tipos de link, em vez de um "mostra uma vez e esquece"
+   * que obrigava anotar na hora. Continua seguro pela ENTROPIA (60 bits pro
+   * DASHBOARD) e pelo rate limit, não por estar escondido de quem já tem
+   * acesso à tela de Configurações (mesmo espírito do keyPrefix de ApiKey,
+   * só que aqui o "prefixo" é o código completo). */
   codePrefix: string;
   codeHash: string;
 } {
@@ -91,7 +100,7 @@ export function generateTvDisplayLinkCode(kind: "DASHBOARD" | "RANKING" = "DASHB
   return {
     code,
     displayCode: formatTvDisplayLinkCode(code),
-    codePrefix: code.slice(0, GROUP_SIZE),
+    codePrefix: code,
     codeHash: hashTvDisplayLinkCode(code),
   };
 }

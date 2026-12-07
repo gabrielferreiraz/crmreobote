@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { requireTvLink } from "@/lib/require-tv-link";
-import { getTvMetrics } from "@/lib/tv-dashboard";
+import { getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
 import { TvShell } from "@/components/tv-shell";
 import { TvView } from "../../tv/tv-view";
 
@@ -20,6 +20,14 @@ export const metadata = {
  * parede. Fica fora de app/tv/* de propósito, então não herda
  * app/tv/layout.tsx — usa TvShell (components/tv-shell.tsx) direto, a MESMA
  * moldura visual, só chamada explicitamente aqui.
+ *
+ * Mostra o painel normal alternando com o Ranking do mês completo (pedido
+ * explícito, 12/2026 — revoga o pedido anterior da diretoria de manter o
+ * ranking só numa TV interna): qualquer código válido, DASHBOARD ou RANKING
+ * (ver TvDisplayLinkKind no schema), abre a MESMA coisa aqui. Os dois tipos
+ * continuam existindo só pra dar um código independente a cada TV/aparelho
+ * (cada um revogável sem derrubar o outro) — não há mais distinção de
+ * conteúdo entre eles.
  *
  * organizationId nunca vem de parâmetro nenhum além do próprio código —
  * requireTvLink resolve ele no banco (hash do código → organização), mesmo
@@ -48,11 +56,11 @@ export default async function TvPublicPage({ params }: { params: Promise<{ code:
     );
   }
 
-  const metrics = await getTvMetrics(organizationId);
+  const [metrics, ranking] = await Promise.all([getTvMetrics(organizationId), getTvRanking(organizationId)]);
 
   return (
     <TvShell>
-      <TvView initialMetrics={metrics} publicCode={code} />
+      <TvView initialMetrics={metrics} rankingCode={code} fullRanking={ranking} />
     </TvShell>
   );
 }

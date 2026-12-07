@@ -15,8 +15,8 @@ const STATIC_MS = 15_000;
 /** Descida até o último e volta até o primeiro — 25s cada, fechando o ciclo
  * total em 65s junto com STATIC_MS acima. Depois disso recomeça sozinho do
  * topo (ver o ramo "Ciclo fechou" abaixo): este componente só aparece dentro
- * da TV rotativa (app/tv-rotativo/[code], via tv-view.tsx), nos 3 minutos em
- * que ela mostra o Ranking do mês completo — ela mesma não tira isso do ar. */
+ * da TV pública (app/t/[code], via tv-view.tsx), nos 3 minutos em que ela
+ * mostra o Ranking do mês completo — ela mesma não tira isso do ar. */
 const SCROLL_DOWN_MS = 25_000;
 const SCROLL_UP_MS = 25_000;
 

@@ -133,20 +133,23 @@ export function TvConfigForm({
     }).catch(() => {});
   }
 
-  // Abre a TV rotativa (pódio + ranking geral) pelo link com o código do Ranking.
-  // A aba é aberta ANTES do fetch, no próprio clique, senão o navegador bloqueia o pop-up.
+  // Abre a TV (pódio + Ranking do mês alternando) pelo 2º link (RANKING,
+  // código mais curto — ver tv-display-link-manager.tsx). Os dois links hoje
+  // abrem a mesma tela em /t/CÓDIGO; usa este especificamente só porque é o
+  // mais rápido de buscar/colar aqui. A aba é aberta ANTES do fetch, no
+  // próprio clique, senão o navegador bloqueia o pop-up.
   const openRotatingTv = async () => {
     const tab = window.open("", "_blank");
     try {
       const res = await fetch("/api/tv-display-link?kind=RANKING");
       const body = (await res.json()) as { link?: { tokenPrefix: string } | null };
       if (!res.ok || !body.link) throw new Error("sem código");
-      const url = `/tv-rotativo/${body.link.tokenPrefix}`;
+      const url = `/t/${body.link.tokenPrefix}`;
       if (tab) tab.location.href = url;
       else window.open(url, "_blank");
     } catch {
       tab?.close();
-      setMessage({ tone: "error", title: "Gere o código do Ranking abaixo (Dono ou Gerente) para abrir a TV rotativa." });
+      setMessage({ tone: "error", title: "Gere o 2º código da TV abaixo (Dono ou Gerente) para abrir." });
     }
   };
 
