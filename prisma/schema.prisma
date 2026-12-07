@@ -3968,13 +3968,13 @@ model TvDashboardConfig {
  * impede mais de um por organização (histórico de revogados fica guardado,
  * mesmo padrão soft-revoke do ApiKey).
  */
-// DASHBOARD e RANKING abrem a MESMA tela hoje (/t/CÓDIGO, ver
-// app/t/[code]/page.tsx): pódio alternando com o Ranking do mês completo —
-// pedido explícito de 12/2026, que revogou a separação anterior (RANKING
-// só numa TV interna, nunca à vista de cliente). O enum continua existindo
-// só pra dar a cada TV/aparelho um código PRÓPRIO, independente e revogável
-// sem afetar o outro — não mais pra restringir o que cada um abre (ver
-// requireTvLink em lib/require-tv-link.ts, que não distingue mais por kind).
+// DASHBOARD e RANKING abrem telas DIFERENTES no mesmo endereço raiz
+// (/t/CÓDIGO, ver app/t/[code]/page.tsx) — pedido explícito de 12/2026: o
+// painel principal (propaganda + métricas, com a opção de alternar pro
+// Ranking do mês só na parte da direita) e a tela cheia só do Ranking do mês
+// (sem propaganda) são coisas separadas. requireTvLink (ver
+// lib/require-tv-link.ts) devolve o `kind` do código pra app/t/[code]
+// decidir qual tela montar.
 enum TvDisplayLinkKind {
   DASHBOARD
   RANKING

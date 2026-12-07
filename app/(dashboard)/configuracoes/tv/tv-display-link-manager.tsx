@@ -20,10 +20,10 @@ type TvDisplayLink = {
 type LinkKind = "DASHBOARD" | "RANKING";
 
 /** Texto e endereço de cada um dos dois links — ver TvDisplayLinkKind no schema.
- * As duas abrem HOJE a mesma tela (pódio alternando com o Ranking do mês
- * completo) no mesmo endereço (/t/CÓDIGO) — o único motivo de ainda serem
- * dois cartões/códigos separados é dar um código PRÓPRIO a cada TV/aparelho,
- * revogável sem afetar o outro. */
+ * Mesmo endereço raiz (/t/CÓDIGO) nos dois, mas telas DIFERENTES —
+ * app/t/[code]/page.tsx decide pelo tipo do código (ver
+ * lib/require-tv-link.ts): painel principal (com propaganda) e tela cheia
+ * do Ranking do mês são coisas separadas, pedido explícito, 12/2026. */
 const KIND_CONFIG: Record<
   LinkKind,
   {
@@ -38,16 +38,16 @@ const KIND_CONFIG: Record<
   DASHBOARD: {
     title: "Link público da TV",
     description:
-      "Pra abrir a TV (pódio alternando com o Ranking do mês completo) num dispositivo que não faz login (Smart TV, mini PC, Fire TV Stick etc.) — um código curto, fácil de digitar no controle remoto, que fica visível aqui embaixo sempre que precisar digitar de novo. Gerar um novo substitui o anterior, que para de funcionar na hora.",
+      "Pra abrir o painel principal (propaganda + métricas, com a opção de alternar pro Ranking do mês completo só na parte da direita, onde não ficam os anúncios) num dispositivo que não faz login (Smart TV, mini PC, Fire TV Stick etc.) — um código curto, fácil de digitar no controle remoto, que fica visível aqui embaixo sempre que precisar digitar de novo. Gerar um novo substitui o anterior, que para de funcionar na hora.",
     path: "t",
     emptyLabel: "Nenhum código gerado ainda.",
     revokeDescription:
       "Qualquer TV usando esse código para de abrir imediatamente. Não pode ser desfeito — só gerando um novo depois.",
   },
   RANKING: {
-    title: "2º link público da TV",
+    title: "2º link público da TV — Ranking do mês",
     description:
-      "Mesma tela do link acima (pódio alternando com o Ranking do mês completo), com um código PRÓPRIO — útil pra uma 2ª TV, revogável sem afetar a primeira. O código tem só 3 caracteres, mais rápido de digitar no controle. Gerar um novo substitui o anterior, que para de funcionar na hora.",
+      "Pra abrir uma 2ª TV com a tela CHEIA só do Ranking do mês, sem propaganda nenhuma — código PRÓPRIO, revogável sem afetar o link acima. O código tem só 3 caracteres, mais rápido de digitar no controle. Gerar um novo substitui o anterior, que para de funcionar na hora.",
     path: "t",
     emptyLabel: "Nenhum código gerado ainda.",
     revokeDescription:
@@ -85,8 +85,9 @@ function CopyField({ value, mono = false }: { value: string; mono?: boolean }) {
 
 /**
  * Gerenciamento do link público (sem login) da TV — `kind` diz de qual dos
- * dois (ver KIND_CONFIG acima); os dois abrem app/t/[code]/page.tsx, a MESMA
- * tela (pódio + Ranking do mês alternando sozinhos). Rota no nível raiz do
+ * dois (ver KIND_CONFIG acima); os dois abrem app/t/[code]/page.tsx, que
+ * escolhe a TELA pelo tipo do código (painel com propaganda, ou tela cheia
+ * do Ranking do mês — ver lib/require-tv-link.ts). Rota no nível raiz do
  * site, o mais curta possível — pedido explícito: não é só o código que
  * precisa ser fácil de digitar no controle remoto, o endereço inteiro
  * também. Código curto de propósito (12 caracteres pro DASHBOARD, 3 pro

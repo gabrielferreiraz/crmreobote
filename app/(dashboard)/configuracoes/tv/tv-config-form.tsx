@@ -140,15 +140,17 @@ export function TvConfigForm({
     }).catch(() => {});
   }
 
-  // Abre a TV (pódio + Ranking do mês alternando) pelo 2º link (RANKING,
-  // código mais curto — ver tv-display-link-manager.tsx). Os dois links hoje
-  // abrem a mesma tela em /t/CÓDIGO; usa este especificamente só porque é o
-  // mais rápido de buscar/colar aqui. A aba é aberta ANTES do fetch, no
-  // próprio clique, senão o navegador bloqueia o pop-up.
+  // Abre o painel principal (propaganda + métricas, com a opção de alternar
+  // pro Ranking do mês) pelo link DASHBOARD — ver tv-display-link-manager.tsx.
+  // Desde que as duas telas se separaram de novo (12/2026), o link RANKING
+  // abre uma tela DIFERENTE (cheia, só do Ranking do mês, sem propaganda),
+  // então este botão específico (preview do painel configurado aqui em cima)
+  // precisa do DASHBOARD. A aba é aberta ANTES do fetch, no próprio clique,
+  // senão o navegador bloqueia o pop-up.
   const openRotatingTv = async () => {
     const tab = window.open("", "_blank");
     try {
-      const res = await fetch("/api/tv-display-link?kind=RANKING");
+      const res = await fetch("/api/tv-display-link?kind=DASHBOARD");
       const body = (await res.json()) as { link?: { tokenPrefix: string } | null };
       if (!res.ok || !body.link) throw new Error("sem código");
       const url = `/t/${body.link.tokenPrefix}`;
@@ -156,7 +158,7 @@ export function TvConfigForm({
       else window.open(url, "_blank");
     } catch {
       tab?.close();
-      setMessage({ tone: "error", title: "Gere o 2º código da TV abaixo (Dono ou Gerente) para abrir." });
+      setMessage({ tone: "error", title: "Gere o código da TV abaixo (Dono ou Gerente) para abrir." });
     }
   };
 

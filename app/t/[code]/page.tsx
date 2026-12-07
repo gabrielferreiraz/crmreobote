@@ -3,6 +3,7 @@ import { requireTvLink } from "@/lib/require-tv-link";
 import { getTvConfig, getTvMetrics, getTvRanking } from "@/lib/tv-dashboard";
 import { TvShell } from "@/components/tv-shell";
 import { TvView } from "../../tv/tv-view";
+import { TvRankingView } from "../../tv/ranking-view";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -21,27 +22,28 @@ export const metadata = {
  * app/tv/layout.tsx — usa TvShell (components/tv-shell.tsx) direto, a MESMA
  * moldura visual, só chamada explicitamente aqui.
  *
- * Mostra o painel normal, e OPCIONALMENTE alterna com o Ranking do mês
- * completo — TvDashboardConfig.showMonthlyRankingOnTv (Configurações → TV),
- * ligado por padrão. Pedido explícito, 12/2026: "o pódio de 3 pessoas e o
- * ranking do mês são coisas separadas... tudo opcional", depois de revogar
- * o pedido anterior da diretoria de manter o ranking só numa TV interna.
- * Qualquer código válido, DASHBOARD ou RANKING (ver TvDisplayLinkKind no
- * schema), abre a MESMA coisa aqui — os dois tipos continuam existindo só
- * pra dar um código independente a cada TV/aparelho (cada um revogável sem
- * derrubar o outro), não pra distinguir conteúdo.
+ * Qual TELA aparece depende do `kind` do código (ver TvDisplayLinkKind no
+ * schema e lib/require-tv-link.ts), pedido explícito, 12/2026 — "o pódio de 3
+ * pessoas e o ranking do mês são coisas separadas":
+ * - DASHBOARD (código de 12 — "Link público da TV"): o painel normal com
+ *   propaganda, com a OPÇÃO de alternar — só a parte da direita, onde não
+ *   ficam os anúncios — pro Ranking do mês completo
+ *   (TvDashboardConfig.showMonthlyRankingOnTv, ligado por padrão, ver
+ *   tv-view.tsx#rotating).
+ * - RANKING (código de 3 — "2º link público da TV"): tela CHEIA só do
+ *   Ranking do mês, sem propaganda nenhuma (ver app/tv/ranking-view.tsx).
  *
  * organizationId nunca vem de parâmetro nenhum além do próprio código —
- * requireTvLink resolve ele no banco (hash do código → organização), mesmo
- * cuidado de segurança do resto do app (ver comentário em app/tv/actions.ts).
- * Código errado/revogado cai numa tela de erro simples, dentro da MESMA
- * moldura escura — nunca um redirect pra /login, que não faz sentido nenhum
- * aqui (não tem conta pra logar).
+ * requireTvLink resolve ele no banco (hash do código → organização + kind),
+ * mesmo cuidado de segurança do resto do app (ver comentário em
+ * app/tv/actions.ts). Código errado/revogado cai numa tela de erro simples,
+ * dentro da MESMA moldura escura — nunca um redirect pra /login, que não faz
+ * sentido nenhum aqui (não tem conta pra logar).
  */
 export default async function TvPublicPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const { ok, organizationId } = await requireTvLink(code, ip);
+  const { ok, organizationId, kind } = await requireTvLink(code, ip);
 
   if (!ok || !organizationId) {
     return (
@@ -54,6 +56,15 @@ export default async function TvPublicPage({ params }: { params: Promise<{ code:
             </p>
           </div>
         </div>
+      </TvShell>
+    );
+  }
+
+  if (kind === "RANKING") {
+    const ranking = await getTvRanking(organizationId);
+    return (
+      <TvShell>
+        <TvRankingView initialData={ranking} publicCode={code} />
       </TvShell>
     );
   }

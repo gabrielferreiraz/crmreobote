@@ -19,22 +19,23 @@ import { checkShortCodeAttempt, recordShortCodeAttempt, shortCodePairKey } from 
  * F5 manual no meio) e inviabiliza forçar um código de 60 bits de entropia
  * na prática.
  *
- * SEM distinção de `kind` aqui: DASHBOARD e RANKING abrem a MESMA tela hoje
- * (app/t/[code], que já mostra pódio + Ranking do mês alternando) — qualquer
- * código válido e não revogado de QUALQUER tipo autentica. Os dois tipos
- * continuam existindo no banco só pra permitir dois códigos independentes
- * (cada TV com o seu, revogável sem afetar a outra), não mais pra restringir
- * o que cada um abre.
+ * Qualquer código válido e não revogado de QUALQUER tipo autentica — os dois
+ * tipos continuam existindo no banco só pra permitir dois códigos
+ * independentes (cada TV com o seu, revogável sem afetar a outra). Mas o
+ * `kind` devolvido aqui importa pra quem chama: app/t/[code]/page.tsx usa ele
+ * pra decidir QUAL tela mostrar (DASHBOARD = painel + propaganda com opção de
+ * alternar pro Ranking do mês; RANKING = tela cheia só do Ranking do mês,
+ * sem propaganda — pedido explícito, 12/2026).
  *
  * O código do RANKING tem só 3 caracteres (ver lib/tv-display-link.ts), então
  * passa por uma proteção EXTRA contra adivinhação — orçamento de chutes
  * errados por IP e no total (lib/tv-link-guard.ts) — além do limite geral
- * acima. Decidido pelo COMPRIMENTO do código (não pelo kind, que não
- * restringe mais nada aqui): o de 12 do DASHBOARD segue só com o limite geral.
+ * acima. Decidido pelo COMPRIMENTO do código (não pelo kind, mais simples e
+ * já é 1:1 com ele hoje): o de 12 do DASHBOARD segue só com o limite geral.
  */
 export async function requireTvLink(rawCode: string, ip: string) {
   const rl = rateLimit(`tv-link:${ip}`, 60, 5 * 60 * 1000);
-  if (!rl.allowed) return { ok: false as const, organizationId: null };
+  if (!rl.allowed) return { ok: false as const, organizationId: null, kind: null };
 
   const code = normalizeTvDisplayLinkCode(rawCode);
   const codeHash = hashTvDisplayLinkCode(code);
@@ -46,14 +47,14 @@ export async function requireTvLink(rawCode: string, ip: string) {
   let trusted = false;
   if (guardKey) {
     const check = checkShortCodeAttempt(ip, guardKey);
-    if (!check.allowed) return { ok: false as const, organizationId: null };
+    if (!check.allowed) return { ok: false as const, organizationId: null, kind: null };
     trusted = check.trusted;
   }
 
   const link = await runWithTvLinkLookup(codeHash, () => prisma.tvDisplayLink.findUnique({ where: { tokenHash: codeHash } }));
   const valid = !!link && !link.revokedAt;
   if (guardKey) recordShortCodeAttempt(ip, guardKey, valid, trusted);
-  if (!link || !valid) return { ok: false as const, organizationId: null };
+  if (!link || !valid) return { ok: false as const, organizationId: null, kind: null };
 
   // Fire-and-forget — não atrasa a TV por causa de um campo que só serve
   // pra exibir "último uso" na UI de gestão (mesmo padrão de
@@ -62,5 +63,5 @@ export async function requireTvLink(rawCode: string, ip: string) {
     prisma.tvDisplayLink.update({ where: { id: link.id }, data: { lastUsedAt: new Date() } }),
   ).catch(() => {});
 
-  return { ok: true as const, organizationId: link.organizationId };
+  return { ok: true as const, organizationId: link.organizationId, kind: link.kind };
 }
