@@ -4,7 +4,7 @@ import { requestJson } from "@/lib/client-request";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, RefreshCw, Trash2, Tv, Copy, Check } from "lucide-react";
+import { Loader2, RefreshCw, Trash2, Tv, Copy, Check, ExternalLink } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Modal } from "@/components/modal";
 import { LoadingDots } from "@/components/loading-dots";
@@ -179,6 +179,14 @@ export function TvDisplayLinkManager({ kind, initialLink }: { kind: LinkKind; in
                 {formatDateTime(link.lastUsedAt)}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => window.open(`/${cfg.path}/${link.tokenPrefix}`, "_blank", "noopener,noreferrer")}
+              className="btn-secondary btn-sm shrink-0"
+            >
+              <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
+              Abrir
+            </button>
             <button type="button" onClick={() => setConfirmRegenerate(true)} className="btn-secondary btn-sm shrink-0">
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
               Gerar outro
