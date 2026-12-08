@@ -9,7 +9,7 @@ import { TvRankingScroll } from "./tv-ranking-scroll";
 import type { getTvRanking } from "@/lib/tv-dashboard";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 import { getBrazilParts, brazilDateTime } from "@/lib/timezone";
-import { TvWinCelebration } from "./tv-win-celebration";
+import { TvWinCelebration, type WinSale } from "./tv-win-celebration";
 import { TvClock } from "./tv-clock";
 import { TvBirthdaySlide } from "./tv-birthday-slide";
 import { CountUpValue } from "@/components/count-up-value";
@@ -25,7 +25,6 @@ const PANEL_RANKING_VISIBLE_MS = 3 * 60 * 1000;
 const FULL_RANKING_POLL_MS = 15_000;
 // Seta de passar manualmente: aparece com o mouse/toque/tecla e some sozinha (numa TV na parede um botão parado é sujeira).
 const PANEL_ARROW_HIDE_MS = 5000;
-type WinSale = { id: string; name: string; image: string | null; value: number };
 
 // Só o carrossel de propaganda gira sozinho — o painel de métricas mostra
 // TODOS os widgets habilitados ao mesmo tempo (ver corpo do componente
@@ -361,6 +360,7 @@ export function TvView({
             name: updated.lastSale.name,
             image: updated.lastSale.image,
             value: updated.lastSale.value,
+            sellers: updated.lastSale.sellers,
           });
           lastSeenClosedAtMs.current = closedAtMs;
         }
@@ -659,35 +659,53 @@ export function TvView({
         </div>
       );
     }
+    const lastSale = metrics.lastSale;
+    // Quem vendeu (principal primeiro); mais de um = negócio dividido.
+    const lastSaleSellers = lastSale
+      ? lastSale.sellers.length > 0
+        ? lastSale.sellers
+        : [{ id: lastSale.id, name: lastSale.name, image: lastSale.image, percent: 100, value: lastSale.value }]
+      : [];
     return metrics.lastSale ? (
       <div className="relative flex items-center justify-center" style={{ gap: "calc(var(--tv-gap) * 0.8)" }}>
-        {metrics.lastSale.image ? (
-          <img
-            id="tv-last-sale-avatar"
-            src={metrics.lastSale.image}
-            alt={metrics.lastSale.name}
-            className="shrink-0 rounded-full object-cover shadow-lg"
-            style={{
-              width: "var(--tv-avatar-md)",
-              height: "var(--tv-avatar-md)",
+        {/* Um avatar por vendedor: negócio dividido (ver lib/deals/split.ts)
+            mostra todos lado a lado, sobrepostos. `data-tv-last-sale-avatar`
+            é o destino do voo de cada foto na comemoração (ver
+            tv-win-celebration.tsx). */}
+        <div className="flex shrink-0 items-center">
+          {lastSaleSellers.map((seller, i) => {
+            const size = lastSaleSellers.length > 1 ? "calc(var(--tv-avatar-md) * 0.86)" : "var(--tv-avatar-md)";
+            const style = {
+              width: size,
+              height: size,
               outline: "2px solid var(--brand)",
               outlineOffset: 2,
-            }}
-          />
-        ) : (
-          <div
-            id="tv-last-sale-avatar"
-            className="flex shrink-0 items-center justify-center rounded-full bg-neutral-700 text-[length:var(--tv-text-value-sm)]"
-            style={{
-              width: "var(--tv-avatar-md)",
-              height: "var(--tv-avatar-md)",
-              outline: "2px solid var(--brand)",
-              outlineOffset: 2,
-            }}
-          >
-            {metrics.lastSale.name?.charAt(0)}
-          </div>
-        )}
+              marginLeft: i > 0 ? `calc(${size} * -0.22)` : 0,
+              zIndex: lastSaleSellers.length - i,
+            };
+            return seller.image ? (
+              <img
+                key={seller.id}
+                id={i === 0 ? "tv-last-sale-avatar" : undefined}
+                data-tv-last-sale-avatar=""
+                src={seller.image}
+                alt={seller.name}
+                className="relative shrink-0 rounded-full object-cover shadow-lg"
+                style={style}
+              />
+            ) : (
+              <div
+                key={seller.id}
+                id={i === 0 ? "tv-last-sale-avatar" : undefined}
+                data-tv-last-sale-avatar=""
+                className="relative flex shrink-0 items-center justify-center rounded-full bg-neutral-700 text-[length:var(--tv-text-value-sm)]"
+                style={style}
+              >
+                {seller.name?.charAt(0)}
+              </div>
+            );
+          })}
+        </div>
         {/* min-w-0 sem flex-1 de propósito — sem flex-1 o bloco de texto some
             ao seu próprio tamanho em vez de esticar até preencher o resto do
             card, o que é o que deixa o par avatar+texto centralizar como uma
@@ -701,10 +719,23 @@ export function TvView({
               strokeWidth={2.5}
             />
             <p className="font-semibold tracking-widest text-neutral-400 uppercase text-[length:var(--tv-text-label)]">
-              Última venda
+              {lastSaleSellers.length > 1 ? "Última venda · em conjunto" : "Última venda"}
             </p>
           </div>
-          <p className="truncate font-medium text-[length:var(--tv-text-name)]">{metrics.lastSale.name}</p>
+          {lastSaleSellers.length > 1 ? (
+            // Venda dividida: primeiro nome de cada um com a parte dele.
+            <p className="truncate font-medium text-[length:var(--tv-text-name)]">
+              {lastSaleSellers.map((seller, i) => (
+                <span key={seller.id}>
+                  {i > 0 && <span className="text-neutral-500"> · </span>}
+                  {seller.name.trim().split(/s+/)[0]}{" "}
+                  <span className="tabular-nums text-neutral-400 text-[length:var(--tv-text-label)]">{seller.percent}%</span>
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className="truncate font-medium text-[length:var(--tv-text-name)]">{metrics.lastSale.name}</p>
+          )}
           {/* Data de fechamento visível de verdade (não só no `title`,
               inútil numa TV sem mouse), com "há Xd" como legenda menor ao
               lado — pedido explícito. */}

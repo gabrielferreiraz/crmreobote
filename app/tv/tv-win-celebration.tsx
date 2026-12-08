@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PartyPopper } from "lucide-react";
+import { Handshake, PartyPopper } from "lucide-react";
 import { CountUpValue } from "@/components/count-up-value";
+import { formatCurrencyCompact } from "@/lib/format";
 
 // Tempo total na tela / quanto antes do fim começa a desvanecer — dá pra
 // perceber o card e o valor subindo com folga sem travar a TV numa
@@ -80,7 +81,20 @@ function makeConfettiParticles(): ConfettiParticle[] {
   }));
 }
 
-type WinSale = { id: string; name: string; image: string | null; value: number };
+export type WinSeller = { id: string; name: string; image: string | null; percent: number; value: number };
+/** `sellers` = quem vendeu, principal primeiro. Mais de um = venda em conjunto (negócio dividido). */
+export type WinSale = { id: string; name: string; image: string | null; value: number; sellers: WinSeller[] };
+
+function firstName(name: string) {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
+/** "Ana & Bruno" pra dupla (nome completo cabe); "Ana, Bruno e Carla" pra três ou mais. */
+function jointNames(sellers: WinSeller[]) {
+  if (sellers.length === 2) return `${sellers[0].name} & ${sellers[1].name}`;
+  const names = sellers.map((s) => firstName(s.name));
+  return `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
+}
 
 /**
  * Comemoração em tela cheia quando um negócio vira Ganho — tv-view.tsx
@@ -103,6 +117,13 @@ type WinSale = { id: string; name: string; image: string | null; value: number }
  * destino medidos de verdade via getBoundingClientRect() no momento do voo,
  * nunca em posição estimada (o card de destino não tem posição fixa na
  * tela).
+ *
+ * VENDA EM CONJUNTO (negócio dividido entre responsáveis, ver
+ * lib/deals/split.ts): animação própria. Em vez de uma foto girando, as
+ * fotos de quem vendeu entram pelos dois lados e se encontram no meio (com
+ * um anel de impacto), o título vira "Venda em conjunto", e embaixo do valor
+ * cheio aparece a parte de cada um. No fim, cada foto voa pro seu próprio
+ * avatar do card "Última venda". Tudo em CSS (transform/opacity), como o resto.
  */
 export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () => void }) {
   const [leaving, setLeaving] = useState(false);
@@ -111,28 +132,42 @@ export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () =
   // então não precisa regenerar em nenhum outro momento.
   const [confetti] = useState(makeConfettiParticles);
 
-  // Origem/destino do voo, medidos de verdade em pixel (getBoundingClientRect)
-  // no momento em que a viagem começa — nunca estimado. `launched` esconde a
-  // foto original do card pelo resto da vida do componente assim que o clone
-  // nasce (evita a foto aparecer em dois lugares ao mesmo tempo); `landed`
-  // controla se o clone está parado na origem (recém criado, sem transição
-  // ainda) ou animando pro destino.
-  const [flight, setFlight] = useState<{ from: DOMRect; to: DOMRect } | null>(null);
+  const sellers: WinSeller[] =
+    sale.sellers.length > 0
+      ? sale.sellers
+      : [{ id: sale.id, name: sale.name, image: sale.image, percent: 100, value: sale.value }];
+  const joint = sellers.length > 1;
+  // Dupla usa a foto grande; com mais gente as fotos encolhem pra caber lado a lado.
+  const photoScale = sellers.length <= 2 ? 1 : sellers.length <= 4 ? 0.8 : 0.65;
+  const photoSize = `calc(var(--tv-avatar-lg) * ${photoScale})`;
+
+  // Origem/destino do voo de cada foto, medidos de verdade em pixel
+  // (getBoundingClientRect) no momento em que a viagem começa — nunca
+  // estimado. `launched` esconde as fotos originais do card pelo resto da
+  // vida do componente assim que os clones nascem (evita a foto aparecer em
+  // dois lugares ao mesmo tempo); `landed` controla se os clones estão
+  // parados na origem (recém criados, sem transição ainda) ou animando pro
+  // destino.
+  const [flights, setFlights] = useState<{ from: DOMRect; to: DOMRect; seller: WinSeller }[] | null>(null);
   const [landed, setLanded] = useState(false);
   const [launched, setLaunched] = useState(false);
-  const photoImgRef = useRef<HTMLImageElement>(null);
-  const photoDivRef = useRef<HTMLDivElement>(null);
+  const photoRefs = useRef<(HTMLElement | null)[]>([]);
 
   useEffect(() => {
     let landTimer: ReturnType<typeof setTimeout> | undefined;
 
     const flightTimer = setTimeout(() => {
-      const target = document.getElementById("tv-last-sale-avatar");
-      const source = photoImgRef.current ?? photoDivRef.current;
-      if (!target || !source) return; // widget desligado ou algo não montado — sem viagem, some junto com o resto
-      const from = source.getBoundingClientRect();
-      const to = target.getBoundingClientRect();
-      setFlight({ from, to });
+      // Um avatar por vendedor no card "Última venda" (ver tv-view.tsx). Widget
+      // desligado, ou card mostrando outra coisa: sem viagem, some com o resto.
+      const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-tv-last-sale-avatar]"));
+      if (targets.length === 0) return;
+      const next = sellers.flatMap((seller, i) => {
+        const source = photoRefs.current[i];
+        const target = targets[Math.min(i, targets.length - 1)];
+        return source ? [{ from: source.getBoundingClientRect(), to: target.getBoundingClientRect(), seller }] : [];
+      });
+      if (next.length === 0) return;
+      setFlights(next);
       setLaunched(true);
       // Dois rAF em sequência: garante que o navegador pinta o clone parado
       // na ORIGEM (sem transição) antes de aplicar o destino com transição —
@@ -141,7 +176,7 @@ export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () =
       requestAnimationFrame(() => {
         requestAnimationFrame(() => setLanded(true));
       });
-      landTimer = setTimeout(() => setFlight(null), FLIGHT_DURATION_MS + 100);
+      landTimer = setTimeout(() => setFlights(null), FLIGHT_DURATION_MS + 100);
     }, FLIGHT_START_MS);
 
     const leaveTimer = setTimeout(() => setLeaving(true), VISIBLE_MS - EXIT_MS);
@@ -154,6 +189,29 @@ export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () =
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const photo = (seller: WinSeller, index: number, className: string) =>
+    seller.image ? (
+      <img
+        ref={(el) => {
+          photoRefs.current[index] = el;
+        }}
+        src={seller.image}
+        alt={seller.name}
+        className={`${className} relative rounded-full border-4 border-amber-400 object-cover shadow-xl`}
+        style={{ width: photoSize, height: photoSize }}
+      />
+    ) : (
+      <div
+        ref={(el) => {
+          photoRefs.current[index] = el;
+        }}
+        className={`${className} relative flex items-center justify-center rounded-full border-4 border-amber-400 bg-neutral-800 font-semibold text-white shadow-xl text-[length:var(--tv-text-value-lg)]`}
+        style={{ width: photoSize, height: photoSize }}
+      >
+        {seller.name.charAt(0)}
+      </div>
+    );
 
   return (
     <>
@@ -223,40 +281,58 @@ export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () =
         }`}
         style={{ padding: "calc(var(--tv-card-py) * 2.3) calc(var(--tv-card-px) * 2.6)" }}
       >
-        <div
-          className="relative mb-2 transition-opacity duration-150"
-          style={{ perspective: "800px", opacity: launched ? 0 : 1 }}
-        >
-          <span className="animate-tv-glow-pulse absolute inset-0 -m-4 rounded-full bg-amber-400/40 blur-2xl" />
-          {/* A própria foto gira no eixo Y dentro da moldura redonda que já
-              tem — só nesse instante mesmo, o próprio ciclo de vida deste
-              componente (monta/some em ~7s) já garante isso. `perspective`
-              precisa estar no PAI (acima), não no elemento que gira.
-              `launched` some com ela assim que o clone voador (mais abaixo)
-              nasce, pra nunca mostrar a foto em dois lugares ao mesmo tempo. */}
-          {sale.image ? (
-            <img
-              ref={photoImgRef}
-              src={sale.image}
-              alt={sale.name}
-              className="animate-tv-photo-spin relative rounded-full border-4 border-amber-400 object-cover shadow-xl"
-              style={{ width: "var(--tv-avatar-lg)", height: "var(--tv-avatar-lg)" }}
+        {joint ? (
+          // Venda em conjunto: as fotos entram pelos dois lados (pares pela
+          // esquerda, ímpares pela direita) e se encontram no meio, com um anel
+          // de impacto na hora do encontro. Depois ficam balançando de leve,
+          // em contratempo. `launched` some com elas quando os clones voadores
+          // nascem.
+          <div
+            className="relative mb-2 flex items-center justify-center transition-opacity duration-150"
+            style={{ opacity: launched ? 0 : 1 }}
+          >
+            <span className="animate-tv-glow-pulse absolute inset-0 -m-4 rounded-full bg-amber-400/40 blur-2xl" />
+            <span
+              className="animate-tv-duo-impact absolute rounded-full border-4 border-amber-300"
+              style={{ width: photoSize, height: photoSize }}
             />
-          ) : (
-            <div
-              ref={photoDivRef}
-              className="animate-tv-photo-spin relative flex items-center justify-center rounded-full border-4 border-amber-400 bg-neutral-800 font-semibold text-white shadow-xl text-[length:var(--tv-text-value-lg)]"
-              style={{ width: "var(--tv-avatar-lg)", height: "var(--tv-avatar-lg)" }}
-            >
-              {sale.name.charAt(0)}
-            </div>
-          )}
-        </div>
+            {sellers.map((seller, i) => (
+              <div
+                key={seller.id}
+                className={`relative ${i % 2 === 0 ? "animate-tv-duo-in-left" : "animate-tv-duo-in-right"}`}
+                style={{
+                  marginLeft: i > 0 ? `calc(${photoSize} * -0.16)` : 0,
+                  zIndex: sellers.length - i,
+                }}
+              >
+                {photo(seller, i, "")}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            className="relative mb-2 transition-opacity duration-150"
+            style={{ perspective: "800px", opacity: launched ? 0 : 1 }}
+          >
+            <span className="animate-tv-glow-pulse absolute inset-0 -m-4 rounded-full bg-amber-400/40 blur-2xl" />
+            {/* A própria foto gira no eixo Y dentro da moldura redonda que já
+                tem — só nesse instante mesmo, o próprio ciclo de vida deste
+                componente (monta/some em ~7s) já garante isso. `perspective`
+                precisa estar no PAI (acima), não no elemento que gira.
+                `launched` some com ela assim que o clone voador (mais abaixo)
+                nasce, pra nunca mostrar a foto em dois lugares ao mesmo tempo. */}
+            {photo(sellers[0], 0, "animate-tv-photo-spin")}
+          </div>
+        )}
 
         <div className="flex items-center gap-2 text-amber-400">
-          <PartyPopper className="shrink-0" style={{ width: "var(--tv-icon-md)", height: "var(--tv-icon-md)" }} strokeWidth={2} />
+          {joint ? (
+            <Handshake className="shrink-0" style={{ width: "var(--tv-icon-md)", height: "var(--tv-icon-md)" }} strokeWidth={2} />
+          ) : (
+            <PartyPopper className="shrink-0" style={{ width: "var(--tv-icon-md)", height: "var(--tv-icon-md)" }} strokeWidth={2} />
+          )}
           <p className="font-semibold tracking-[0.2em] uppercase text-[length:var(--tv-text-label)]">
-            Nova venda fechada
+            {joint ? "Venda em conjunto" : "Nova venda fechada"}
           </p>
           <PartyPopper
             className="-scale-x-100 shrink-0"
@@ -265,46 +341,70 @@ export function TvWinCelebration({ sale, onDone }: { sale: WinSale; onDone: () =
           />
         </div>
 
-        <p className="font-bold text-white text-[length:var(--tv-text-value-lg)]">{sale.name}</p>
+        <p className="font-bold text-white text-[length:var(--tv-text-value-lg)]">
+          {joint ? jointNames(sellers) : sellers[0].name}
+        </p>
 
         <p className="font-extrabold tabular-nums text-amber-400 text-[length:var(--tv-text-hero)]">
           <CountUpValue value={sale.value} format="currency" />
         </p>
+
+        {/* A parte de cada um — a mesma conta que entra no Ranking do mês. */}
+        {joint && (
+          <div className="flex flex-wrap items-center justify-center" style={{ gap: "calc(var(--tv-gap) * 0.5)" }}>
+            {sellers.map((seller, i) => (
+              <div
+                key={seller.id}
+                className="animate-tv-duo-share flex items-baseline gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-4 py-1"
+                style={{ animationDelay: `${1.1 + i * 0.25}s` }}
+              >
+                <span className="font-semibold text-white text-[length:var(--tv-text-name)]">{firstName(seller.name)}</span>
+                <span className="font-bold tabular-nums text-amber-300 text-[length:var(--tv-text-name)]">{seller.percent}%</span>
+                <span className="tabular-nums text-neutral-300 text-[length:var(--tv-text-label)]">
+                  {formatCurrencyCompact(seller.value)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
 
-    {/* Clone voador — portal direto pro body (não pro <div> acima) pra ficar
-        num sistema de coordenadas de viewport puro, igual o que
-        getBoundingClientRect() devolve, sem herdar o flex/overflow do
-        overlay. z-index mais alto que o overlay (z-[200]) garante que ele
-        aparece por cima de confete/card/tudo durante o voo. 1º render fica
-        parado na origem sem transição (`landed` ainda false); no render
-        seguinte (2 rAF depois) pula pra transição + posição de destino — é
-        a técnica FLIP (First-Last-Invert-Play). Depois de aterrissar, some
-        (ver landTimer no efeito acima): o avatar de verdade no card "Última
-        venda" já está lá, com a mesma imagem, desde antes do voo começar. */}
-    {flight &&
+    {/* Clones voadores (um por foto) — portal direto pro body (não pro <div>
+        acima) pra ficar num sistema de coordenadas de viewport puro, igual o
+        que getBoundingClientRect() devolve, sem herdar o flex/overflow do
+        overlay. z-index mais alto que o overlay (z-[200]) garante que aparecem
+        por cima de confete/card/tudo durante o voo. 1º render ficam parados na
+        origem sem transição (`landed` ainda false); no render seguinte (2 rAF
+        depois) pulam pra transição + posição de destino — é a técnica FLIP
+        (First-Last-Invert-Play). Depois de aterrissar, somem (ver landTimer no
+        efeito acima): os avatares de verdade no card "Última venda" já estão
+        lá, com as mesmas imagens, desde antes do voo começar. */}
+    {flights &&
       createPortal(
-        <div
-          className="pointer-events-none fixed z-[210] overflow-hidden rounded-full border-4 border-amber-400 shadow-2xl"
-          style={{
-            left: landed ? flight.to.left : flight.from.left,
-            top: landed ? flight.to.top : flight.from.top,
-            width: landed ? flight.to.width : flight.from.width,
-            height: landed ? flight.to.height : flight.from.height,
-            transition: landed
-              ? `left ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), top ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), width ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), height ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1)`
-              : "none",
-          }}
-        >
-          {sale.image ? (
-            <img src={sale.image} alt={sale.name} className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-neutral-800 font-semibold text-white text-[length:var(--tv-text-value-lg)]">
-              {sale.name.charAt(0)}
-            </div>
-          )}
-        </div>,
+        flights.map((flight) => (
+          <div
+            key={flight.seller.id}
+            className="pointer-events-none fixed z-[210] overflow-hidden rounded-full border-4 border-amber-400 shadow-2xl"
+            style={{
+              left: landed ? flight.to.left : flight.from.left,
+              top: landed ? flight.to.top : flight.from.top,
+              width: landed ? flight.to.width : flight.from.width,
+              height: landed ? flight.to.height : flight.from.height,
+              transition: landed
+                ? `left ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), top ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), width ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1), height ${FLIGHT_DURATION_MS}ms cubic-bezier(0.4,0,0.2,1)`
+                : "none",
+            }}
+          >
+            {flight.seller.image ? (
+              <img src={flight.seller.image} alt={flight.seller.name} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-neutral-800 font-semibold text-white text-[length:var(--tv-text-value-lg)]">
+                {flight.seller.name.charAt(0)}
+              </div>
+            )}
+          </div>
+        )),
         document.body
       )}
     </>

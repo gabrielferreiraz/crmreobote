@@ -197,9 +197,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-secondary btn-sm group overflow-hidden transition-all duration-300"
-                    title="Simulador"
+                    title="Simulador do método 3A"
                   >
-                    <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span className="relative shrink-0">
+                      <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                      {/* "3A" — pedido explícito: identificar que este é o
+                          simulador do método 3A, não uma calculadora genérica.
+                          Badge no canto do ícone (não um rótulo próprio) pra
+                          não brigar com "Simulador", que já aparece no hover. */}
+                      <span className="absolute -top-1.5 -right-2 rounded-sm bg-brand px-[3px] py-px text-[8px] leading-none font-bold tracking-tight text-white">
+                        3A
+                      </span>
+                    </span>
                     <span className="max-w-0 overflow-hidden opacity-0 whitespace-nowrap transition-all duration-300 ease-in-out group-hover:ml-1 group-hover:max-w-xs group-hover:opacity-100">
                       Simulador
                     </span>

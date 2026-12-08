@@ -6,6 +6,7 @@ import { SERVER_INSTANCE_ID } from "@/lib/server-instance";
 import { getGoalExcludedOwnerIds } from "@/lib/goals/suggestion";
 import { parseTvBirthdaySlide } from "@/lib/tv-birthday";
 import { wonValueByPerson } from "@/lib/deals/split";
+import { computeDealShares, shareOfValue } from "@/lib/deals/split-shares";
 import { getCouponsByUser } from "@/lib/coupons";
 
 export async function getTvConfig(organizationId: string) {
@@ -160,7 +161,14 @@ export async function getTvMetrics(organizationId: string) {
           id: true,
           value: true,
           closedAt: true,
+          ownerId: true,
           owner: { select: { name: true, image: true } },
+          // Negócio dividido (ver lib/deals/split.ts): a Última venda e a
+          // comemoração mostram TODOS os responsáveis, cada um com a parte dele.
+          participants: {
+            orderBy: [{ sharePercent: "desc" }, { createdAt: "asc" }],
+            select: { userId: true, sharePercent: true, user: { select: { name: true, image: true } } },
+          },
         },
       });
 
@@ -267,6 +275,7 @@ export async function getTvMetrics(organizationId: string) {
       const avatarMap = await resolveAvatarUrlMap([
         ...rankingRaw.map((row) => row.image),
         lastSale?.owner?.image,
+        ...(lastSale?.participants.map((p) => p.user.image) ?? []),
         ...birthdaysThisMonthRaw.map((user) => user.image),
       ]);
       const ranking = rankingRaw.map((row) => ({
@@ -289,6 +298,24 @@ export async function getTvMetrics(organizationId: string) {
         .filter((b) => b.isToday && config.birthdaySlide.photos[b.id])
         .map((b) => ({ id: b.id, name: b.name, photoUrl: config.birthdaySlide.photos[b.id] }));
 
+      // Quem vendeu a última venda, principal primeiro. Venda não dividida =
+      // uma pessoa só, com 100%.
+      const lastSaleValue = Number(lastSale?.value || 0);
+      const lastSaleSellers = lastSale
+        ? computeDealShares(lastSale.ownerId, lastSale.participants).map((share) => {
+            const person = share.isPrincipal
+              ? lastSale.owner
+              : lastSale.participants.find((p) => p.userId === share.userId)?.user;
+            return {
+              id: share.userId,
+              name: person?.name || "Desconhecido",
+              image: person?.image ? (avatarMap.get(person.image) ?? null) : null,
+              percent: share.percent,
+              value: shareOfValue(lastSaleValue, share.percent),
+            };
+          })
+        : [];
+
       return {
         vendasAnuais,
         vendasBrutoMes,
@@ -298,8 +325,9 @@ export async function getTvMetrics(organizationId: string) {
               id: lastSale.id,
               name: lastSale.owner?.name || "Desconhecido",
               image: lastSale.owner?.image ? (avatarMap.get(lastSale.owner.image) ?? null) : null,
-              value: Number(lastSale.value || 0),
+              value: lastSaleValue,
               date: lastSale.closedAt || new Date(),
+              sellers: lastSaleSellers,
             }
           : null,
         leadsInFunnels,

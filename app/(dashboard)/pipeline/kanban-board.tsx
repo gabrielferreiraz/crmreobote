@@ -16,7 +16,7 @@ import {
 } from "@dnd-kit/core";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, ExternalLink, X, Maximize2, Minimize2, ChevronLeft, ChevronRight, PanelRightOpen } from "lucide-react";
+import { Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, MouseRight, ExternalLink, X, Maximize2, Minimize2, ChevronLeft, ChevronRight, PanelRightOpen } from "lucide-react";
 import { DealPanel, prefetchDealView } from "@/components/deals/deal-panel";
 import { DATA_CHANGED_EVENT } from "@/lib/data-changed";
 import { ErrorDialog, type ErrorType } from "@/components/error-dialog";
@@ -152,10 +152,18 @@ function stageColumnElement(stageId: string) {
 /**
  * Roda `update` dentro de uma View Transition. `focusBefore`/`focusAfter`:
  * coluna do funil (fechado) que faz par com a coluna expandida — antes de
- * expandir ou depois de recolher. Sem suporte no navegador ou com "reduzir
- * movimento" ligado, só aplica a mudança (sem animação).
+ * expandir ou depois de recolher. `direction`: só a troca de etapa dentro do
+ * modo expandido (ver goToStage) usa isso — soma uma classe extra que faz a
+ * etapa (e o negócio aberto ao lado) deslizarem pro lado certo em vez de só
+ * cross-fade, como se estivesse "passando a página" do funil (ver regras
+ * html.kanban-vt-next/-prev em globals.css). Sem suporte no navegador ou com
+ * "reduzir movimento" ligado, só aplica a mudança (sem animação).
  */
-function animateKanbanLayout(update: () => void, focus?: { before?: string | null; after?: string | null }) {
+function animateKanbanLayout(
+  update: () => void,
+  focus?: { before?: string | null; after?: string | null },
+  direction?: "prev" | "next",
+) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
   if (typeof doc.startViewTransition !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     update();
@@ -172,12 +180,15 @@ function animateKanbanLayout(update: () => void, focus?: { before?: string | nul
   mark(focus?.before, false);
   const root = document.documentElement;
   root.classList.add("kanban-vt");
+  const directionClass = direction ? `kanban-vt-${direction}` : null;
+  if (directionClass) root.classList.add(directionClass);
   const transition = doc.startViewTransition(() => {
     flushSync(update);
     mark(focus?.after, true);
   });
   transition.finished.finally(() => {
     root.classList.remove("kanban-vt");
+    if (directionClass) root.classList.remove(directionClass);
     // A mesma coluna (mesmo nó do DOM) passa do funil para o modo expandido:
     // se agora ela é a expandida, o nome continua sendo dela.
     for (const el of marked) if (el.dataset.expanded !== "true") el.style.removeProperty("view-transition-name");
@@ -897,10 +908,14 @@ export function KanbanBoard({
     (offset: -1 | 1) => {
       const target = stages[expandedStageIndex + offset];
       if (!target) return;
-      animateKanbanLayout(() => {
-        setExpandedStageId(target.id);
-        setOpenDealId(null);
-      });
+      animateKanbanLayout(
+        () => {
+          setExpandedStageId(target.id);
+          setOpenDealId(null);
+        },
+        undefined,
+        offset === 1 ? "next" : "prev",
+      );
     },
     [stages, expandedStageIndex],
   );
@@ -1560,6 +1575,15 @@ export function KanbanBoard({
               const total = countByStage[stage.id] ?? expandedDeals.length;
               return (
                 <>
+                  {prevStage && (
+                    <StageSpine
+                      key={prevStage.id}
+                      stage={prevStage}
+                      total={countByStage[prevStage.id] ?? 0}
+                      side="prev"
+                      onClick={() => goToStage(-1)}
+                    />
+                  )}
                   <StageColumn
                     key={stage.id}
                     stage={stage}
@@ -1585,6 +1609,15 @@ export function KanbanBoard({
                     nextStageName={nextStage?.name ?? null}
                     onGoToStage={goToStage}
                   />
+                  {nextStage && (
+                    <StageSpine
+                      key={nextStage.id}
+                      stage={nextStage}
+                      total={countByStage[nextStage.id] ?? 0}
+                      side="next"
+                      onClick={() => goToStage(1)}
+                    />
+                  )}
                   {openDealId ? (
                     <DealPanel
                       dealId={openDealId}
@@ -1811,6 +1844,76 @@ const OVERSCAN = 6;
 // antecedência é suficiente pra cobrir o tempo do fetch antes de sobrar tela
 // vazia embaixo.
 const LOAD_MORE_THRESHOLD_PX = ROW_HEIGHT * 3;
+
+/**
+ * Fatia fina da etapa anterior/seguinte, ao lado da etapa expandida — pedido
+ * explícito: ver um pedaço da etapa vizinha (nome + quantos negócios) sem
+ * precisar voltar ao funil, e poder clicar nela pra expandir aquela etapa
+ * (mesmo destino do botão `<`/`>` do cabeçalho da coluna, ver onGoToStage em
+ * StageColumn — essa fatia é só uma 2ª forma, maior e sempre visível, de
+ * chegar no mesmo lugar). Puramente decorativa: nunca recebe cartão arrastado
+ * (sem useDroppable) nem lista negócios, só o nome e a contagem da etapa.
+ */
+const StageSpine = memo(function StageSpine({
+  stage,
+  total,
+  side,
+  onClick,
+}: {
+  stage: Stage;
+  total: number;
+  side: "prev" | "next";
+  onClick: () => void;
+}) {
+  const blackNovember = isBlackNovemberStageName(stage.name);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${side === "prev" ? "Etapa anterior" : "Próxima etapa"}: ${stage.name} (${total})`}
+      aria-label={`Expandir a etapa ${stage.name}`}
+      className={`group/spine flex w-11 shrink-0 flex-col items-center gap-2 rounded-lg border py-3 transition-colors ${
+        blackNovember
+          ? "border-violet-200 bg-violet-50/60 hover:bg-violet-100/80 dark:border-violet-500/25 dark:bg-[#16151b] dark:hover:bg-[#201d28]"
+          : "border-neutral-200 bg-neutral-100/40 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-800/30 dark:hover:bg-neutral-800/60"
+      }`}
+    >
+      {side === "prev" ? (
+        <ChevronLeft
+          className="h-3.5 w-3.5 shrink-0 text-neutral-400 transition-transform duration-200 group-hover/spine:-translate-x-0.5 dark:text-neutral-500"
+          strokeWidth={2}
+        />
+      ) : (
+        <ChevronRight
+          className="h-3.5 w-3.5 shrink-0 text-neutral-400 transition-transform duration-200 group-hover/spine:translate-x-0.5 dark:text-neutral-500"
+          strokeWidth={2}
+        />
+      )}
+      <span
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: stage.color ?? "#999" }}
+      />
+      <span
+        className={`min-h-0 flex-1 truncate text-[11px] font-semibold tracking-wide uppercase ${
+          blackNovember ? "text-violet-700 dark:text-violet-300" : "text-neutral-500 dark:text-neutral-400"
+        }`}
+        style={{ writingMode: "vertical-rl", textOrientation: "mixed" }}
+        title={stage.name}
+      >
+        {stage.name}
+      </span>
+      <span
+        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
+          blackNovember
+            ? "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
+            : "bg-neutral-200/70 text-neutral-500 dark:bg-neutral-800/70 dark:text-neutral-400"
+        }`}
+      >
+        {total}
+      </span>
+    </button>
+  );
+});
 
 // memo: cada arrasto muda `activeDeal`/`pending` no componente pai — sem
 // isso, TODAS as colunas re-renderizavam a cada movimento do mouse durante o
@@ -2307,7 +2410,7 @@ const DealCard = memo(function DealCard({
 
   const content = (
     <div
-      className={`relative rounded-lg border p-3 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-200 ease-smooth hover:-translate-y-0.5 hover:shadow-md ${
+      className={`group relative rounded-lg border p-3 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-200 ease-smooth hover:-translate-y-0.5 hover:shadow-md ${
         blackNovember
           ? stale
             ? "border-violet-200/80 border-l-2 border-l-amber-500/70 bg-white dark:border-violet-500/20 dark:border-l-amber-500/60 dark:bg-[#222129]"
@@ -2317,14 +2420,35 @@ const DealCard = memo(function DealCard({
             : "border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
       } ${blackNovember ? "pipeline-black-november-card" : ""} ${isDragging ? "opacity-40" : ""} ${
         selected
-          ? blackNovember
-            ? "ring-2 ring-violet-600 dark:ring-violet-400"
-            : "ring-2 ring-neutral-900 dark:ring-white"
+          ? // cursor-context-menu: pedido explícito — card MARCADO vira o
+            // alvo do clique direito (ver dica "Clique com o botão direito
+            // num card marcado pra ver as ações" na barra de seleção), então
+            // o cursor já avisa isso ao passar o mouse, sem precisar ler a
+            // dica.
+            `cursor-context-menu ${blackNovember ? "ring-2 ring-violet-600 dark:ring-violet-400" : "ring-2 ring-neutral-900 dark:ring-white"}`
           : opened
             ? "!border-brand ring-2 ring-brand/30 shadow-md dark:ring-brand/40"
             : ""
       }`}
     >
+      {/* Ícone de mouse animado — pedido explícito: não basta o cursor do
+          sistema mudar pra "context-menu" (em várias combinações de SO/
+          navegador isso nem troca o desenho visível); aqui aparece um selo
+          com o ícone + uma ondulação (animate-ping, looping) ao passar o
+          mouse num card MARCADO, deixando claro que o botão direito abre as
+          ações. MouseRight (não MousePointerClick, que lê como clique
+          esquerdo/"abrir") desenha o botão DIREITO do mouse destacado — é o
+          dedo certo pra não confundir com "clique pra abrir o negócio".
+          pointer-events-none: é só um aviso visual, nunca intercepta o
+          clique de verdade (que continua indo pro onContextMenu do card). */}
+      {selected && (
+        <span className="pointer-events-none absolute inset-0 z-20 hidden items-center justify-center group-hover:flex">
+          <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900/85 text-white shadow-lg dark:bg-white/90 dark:text-neutral-900">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neutral-900/40 dark:bg-white/40" />
+            <MouseRight className="relative h-4 w-4" strokeWidth={2.25} />
+          </span>
+        </span>
+      )}
       {selectionMode && stageId && onToggleSelect && (
         // onPointerDown com stopPropagation: os listeners de arraste vivem
         // no wrapper (ver abaixo), então sem isso o simples apertar do

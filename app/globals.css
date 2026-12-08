@@ -1123,6 +1123,96 @@ body {
   animation: tv-photo-spin 2.4s linear infinite;
 }
 
+/* Venda EM CONJUNTO na comemoração da TV (ver tv-win-celebration.tsx): as
+   fotos de quem vendeu entram pelos dois lados e se encontram no meio, um
+   anel "estoura" na hora do encontro, e depois as fotos ficam balançando de
+   leve em contratempo. Só transform/opacity, como o resto da comemoração (a
+   TV física não aguenta nada mais pesado). */
+@keyframes tv-duo-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-140%) rotate(-18deg) scale(0.7);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes tv-duo-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(140%) rotate(18deg) scale(0.7);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes tv-duo-bob {
+
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+
+  50% {
+    transform: translateY(-7%) rotate(-3deg);
+  }
+}
+
+@keyframes tv-duo-impact {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  15% {
+    opacity: 0.9;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+@keyframes tv-duo-share {
+  from {
+    opacity: 0;
+    transform: translateY(40%);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tv-duo-in-left {
+  animation:
+    tv-duo-in-left 850ms var(--ease-spring) both,
+    tv-duo-bob 2.6s ease-in-out 900ms infinite;
+}
+
+.animate-tv-duo-in-right {
+  animation:
+    tv-duo-in-right 850ms var(--ease-spring) both,
+    tv-duo-bob 2.6s ease-in-out 2.2s infinite reverse;
+}
+
+.animate-tv-duo-impact {
+  opacity: 0;
+  animation: tv-duo-impact 900ms ease-out 700ms 2;
+}
+
+.animate-tv-duo-share {
+  animation: tv-duo-share 500ms var(--ease-smooth, ease-out) both;
+}
+
 /* Troca "Meta batida!" ↔ percentual no churrascômetro (ver tv-view.tsx) —
    gira em volta da base, feito placar de aeroporto/elevador (split-flap)
    virando pra mostrar a próxima letra, em vez de um fade genérico. Metade do
@@ -2636,6 +2726,50 @@ html.kanban-vt::view-transition-old(kanban-deal-area):only-child {
 /* Navegador sem View Transitions: entrada simples, só por CSS. */
 @supports not (view-transition-name: none) {
   .kanban-fallback-enter { animation: kanban-area-in 420ms var(--kanban-ease) both; }
+}
+
+/* Troca de etapa DENTRO do modo expandido (setas `<`/`>` do cabeçalho, ver
+   goToStage em kanban-board.tsx) — sem isso, as duas colunas (kanban-focus-
+   stage e kanban-deal-area, que nunca mudam de tamanho/posição entre uma
+   etapa e outra) só trocavam de conteúdo com cross-fade simples, sem
+   nenhuma sensação de movimento. Aqui ambas deslizam juntas, como se
+   estivesse "virando a página" do funil — pra direita ao avançar (etapa
+   seguinte), pra esquerda ao voltar (etapa anterior). Precisa vir DEPOIS das
+   regras gerais de kanban-focus-stage/kanban-deal-area acima (mesma
+   especificidade — html.classe — então quem ganha é a ordem no arquivo) só
+   pra sobrescrever a propriedade `animation`; `width/height/object-fit`
+   continuam valendo das regras gerais. */
+@keyframes kanban-stage-slide-out-left {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(-36px); }
+}
+@keyframes kanban-stage-slide-in-right {
+  from { opacity: 0; transform: translateX(36px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes kanban-stage-slide-out-right {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(36px); }
+}
+@keyframes kanban-stage-slide-in-left {
+  from { opacity: 0; transform: translateX(-36px); }
+  to { opacity: 1; transform: none; }
+}
+html.kanban-vt-next::view-transition-old(kanban-focus-stage),
+html.kanban-vt-next::view-transition-old(kanban-deal-area) {
+  animation: kanban-stage-slide-out-left 220ms var(--kanban-ease-in) both;
+}
+html.kanban-vt-next::view-transition-new(kanban-focus-stage),
+html.kanban-vt-next::view-transition-new(kanban-deal-area) {
+  animation: kanban-stage-slide-in-right 380ms var(--kanban-ease) both;
+}
+html.kanban-vt-prev::view-transition-old(kanban-focus-stage),
+html.kanban-vt-prev::view-transition-old(kanban-deal-area) {
+  animation: kanban-stage-slide-out-right 220ms var(--kanban-ease-in) both;
+}
+html.kanban-vt-prev::view-transition-new(kanban-focus-stage),
+html.kanban-vt-prev::view-transition-new(kanban-deal-area) {
+  animation: kanban-stage-slide-in-left 380ms var(--kanban-ease) both;
 }
 
 /* Troca de negócio dentro do painel: o novo aparece num fade curto. */
