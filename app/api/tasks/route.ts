@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { USER_PUBLIC_SELECT } from "@/lib/user-public";
 import { requireRole } from "@/lib/require-role";
-import { getDealScope, scopeWhere } from "@/lib/team-scope";
+import { getDealScope, taskListScopeWhere } from "@/lib/team-scope";
 import { validateTaskLinks } from "@/lib/task-link-guard";
 import { runWithTenant } from "@/lib/tenant-context";
 import { recordUserChange } from "@/lib/user-activity";
 import { hasCalendarWriteScope } from "@/lib/google-calendar-oauth";
 import { parseBrazilDateTime } from "@/lib/timezone";
+import { allowsCompanion, isEligibleCompanion, findScheduleConflict, findCompanionBlock } from "@/lib/task-companions";
 import type { $Enums } from "@/app/generated/prisma/client";
 import { enqueueWebhookEvent, buildTaskWebhookPayload } from "@/lib/webhooks/enqueue";
 import { readJsonObjectOrError } from "@/lib/read-body";
@@ -44,8 +45,11 @@ export async function GET(req: Request) {
     const tasks = await prisma.task.findMany({
       where: {
         organizationId: access.organizationId,
-        ...scopeWhere(dealScope),
-        ...(queryScope === "mine" ? { ownerId: access.userId } : {}),
+        ...taskListScopeWhere(dealScope),
+        // "mine" inclui tarefas em que a pessoa é a acompanhante de uma
+        // Visita/Videochamada de outra pessoa (ver lib/task-companions.ts) —
+        // pedido explícito: a marcação fica na agenda dos dois.
+        ...(queryScope === "mine" ? { OR: [{ ownerId: access.userId }, { companionId: access.userId }] } : {}),
         ...(status === "pending" ? { completedAt: null } : {}),
         ...(status === "done" ? { completedAt: { not: null } } : {}),
       },
@@ -54,7 +58,12 @@ export async function GET(req: Request) {
       // "scope=all&status=done" do dono devolvia o histórico inteiro de tarefas
       // com negócio e cliente completos de cada uma.
       take: MAX_TASKS_LIST,
-      include: { deal: true, contact: true, owner: { select: USER_PUBLIC_SELECT } },
+      include: {
+        deal: true,
+        contact: true,
+        owner: { select: USER_PUBLIC_SELECT },
+        companion: { select: USER_PUBLIC_SELECT },
+      },
     });
 
     return NextResponse.json(tasks);
@@ -64,7 +73,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { type, title, description, dueAt, dealId, contactId, ownerId, activityId } = body as {
+  const { type, title, description, dueAt, dealId, contactId, ownerId, activityId, companionId } = body as {
     type?: string;
     title?: string;
     description?: string;
@@ -78,6 +87,9 @@ export async function POST(req: Request) {
     // for VIDEO_CALL/VISIT, uma Activity companheira é criada aqui mesmo (ver
     // abaixo) — cobre quem cria a Task sem passar por esse fluxo (Agenda).
     activityId?: string;
+    // Supervisor/colega de equipe convidado pra ir junto (ver
+    // lib/task-companions.ts) — só aceito em VISIT/VIDEO_CALL.
+    companionId?: string;
   };
 
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
@@ -94,6 +106,40 @@ export async function POST(req: Request) {
     // ver lib/task-link-guard.ts (antes só conferia "mesma organização").
     const links = await validateTaskLinks({ organizationId, userId, role: access.role, dealId, contactId, ownerId, activityId });
     if (!links.ok) return NextResponse.json({ error: links.error }, { status: 400 });
+
+    const resolvedOwnerId = ownerId ?? userId;
+    let parsedDueAt: Date | undefined;
+    if (dueAt) parsedDueAt = parseBrazilDateTime(dueAt);
+
+    // Acompanhante (ver lib/task-companions.ts): só em Visita/Videochamada,
+    // só gente elegível (supervisor/colega da MESMA equipe do dono), e nunca
+    // num horário em que ele já está ocupado — como dono de outra tarefa OU
+    // como acompanhante de outra. Validado ANTES de criar Activity/Task
+    // (nenhuma escrita parcial se recusar).
+    if (companionId) {
+      if (!allowsCompanion(taskType)) {
+        return NextResponse.json({ error: "Acompanhante só pode ser marcado em Visita ou Videochamada" }, { status: 400 });
+      }
+      const eligible = await isEligibleCompanion(organizationId, resolvedOwnerId, companionId);
+      if (!eligible) {
+        return NextResponse.json({ error: "Escolha o supervisor ou um colega da mesma equipe" }, { status: 400 });
+      }
+      if (parsedDueAt) {
+        const conflict = await findScheduleConflict(organizationId, companionId, parsedDueAt);
+        if (conflict) {
+          return NextResponse.json({ error: "Esse acompanhante já tem um compromisso marcado nesse horário" }, { status: 409 });
+        }
+      }
+    }
+    if (parsedDueAt) {
+      const blockedByOther = await findCompanionBlock(organizationId, resolvedOwnerId, parsedDueAt);
+      if (blockedByOther) {
+        return NextResponse.json(
+          { error: "Você foi convidado para acompanhar outra atividade nesse horário e não pode marcar mais nada nele" },
+          { status: 409 },
+        );
+      }
+    }
 
     // Vínculo Task↔Activity pro resultado de Videochamada/Visita ser perguntado
     // na conclusão da Task, não na criação (ver ActivityMeetingOutcome no
@@ -145,13 +191,19 @@ export async function POST(req: Request) {
         type: taskType,
         title,
         description,
-        dueAt: dueAt ? parseBrazilDateTime(dueAt) : undefined,
+        dueAt: parsedDueAt,
         dealId,
         contactId,
-        ownerId: ownerId ?? userId,
+        ownerId: resolvedOwnerId,
         activityId: linkedActivityId,
+        companionId: companionId || undefined,
       },
-      include: { deal: true, contact: true, owner: { select: USER_PUBLIC_SELECT } },
+      include: {
+        deal: true,
+        contact: true,
+        owner: { select: USER_PUBLIC_SELECT },
+        companion: { select: USER_PUBLIC_SELECT },
+      },
     });
 
     recordUserChange(organizationId, userId).catch((err) =>

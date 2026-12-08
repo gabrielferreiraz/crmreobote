@@ -19,6 +19,7 @@ import { VoiceInputButton, appendDictatedText } from "@/components/voice-input-b
 import { useVoiceTranscription } from "@/lib/use-voice-transcription";
 import { LoadingDots } from "@/components/loading-dots";
 import { Select } from "@/components/select";
+import { TaskCompanionSelect } from "@/components/task-companion-select";
 import { FieldError, focusField } from "@/components/field-error";
 import { parseBrazilDateTime } from "@/lib/timezone";
 import { TASK_TYPE_LABELS } from "@/lib/task-icons";
@@ -32,6 +33,7 @@ export function NewTaskDialog({
   onCreated,
   fixedContact,
   initialDealId,
+  initialDueAt,
 }: {
   deals: Option[];
   /** Sem isso, o passo de convite (ver meetingInviteTask abaixo) nem oferece a opção de enviar. */
@@ -46,6 +48,10 @@ export function NewTaskDialog({
   /** Pré-seleciona um negócio no dropdown (ex.: o único negócio aberto
    * deste contato) — a pessoa ainda pode trocar antes de criar. */
   initialDealId?: string;
+  /** Pré-preenche o Prazo (formato de <input type="datetime-local">) — usado
+   * ao clicar num dia do calendário (ver TaskCalendar) que já tem o dia certo,
+   * só falta a hora. A pessoa ainda pode trocar antes de criar. */
+  initialDueAt?: string;
 }) {
   // Ditado por voz mostra o texto ao vivo enquanto a pessoa fala (ver
   // lib/use-voice-transcription.ts) — `title`/`description` continuam
@@ -56,12 +62,15 @@ export function NewTaskDialog({
   const title = titleDictation.committed;
   const setTitle = titleDictation.setValue;
   const [type, setType] = useState("CALL");
-  const [dueAt, setDueAt] = useState("");
+  const [dueAt, setDueAt] = useState(initialDueAt ?? "");
   const descriptionDictation = useVoiceTranscription("", appendDictatedText);
   const description = descriptionDictation.committed;
   const setDescription = descriptionDictation.setValue;
   const [contactId, setContactId] = useState(fixedContact?.id ?? "");
   const [dealId, setDealId] = useState(initialDealId ?? "");
+  // "Levar alguém junto" — só faz sentido em Visita/Videochamada (ver
+  // lib/task-companions.ts); trocar pra outro tipo some com a seleção.
+  const [companionId, setCompanionId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Título vazio é validado ao enviar (o botão Criar não fica mais desabilitado em silêncio — achado M3 do QA).
@@ -97,6 +106,7 @@ export function NewTaskDialog({
         dueAt: dueAt || undefined,
         contactId: contactId || undefined,
         dealId: dealId || undefined,
+        companionId: companionId || undefined,
       }),
     });
 
@@ -185,10 +195,24 @@ export function NewTaskDialog({
           <label className="field-label">Tipo</label>
           <Select
             value={type}
-            onChange={setType}
+            onChange={(v) => {
+              setType(v);
+              if (v !== "VISIT" && v !== "VIDEO_CALL") setCompanionId("");
+            }}
             options={Object.entries(TASK_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
           />
         </div>
+        {(type === "VISIT" || type === "VIDEO_CALL") && (
+          <div className="space-y-1">
+            <label className="field-label">Levar alguém junto (opcional)</label>
+            <TaskCompanionSelect value={companionId} onChange={setCompanionId} />
+            {companionId && (
+              <p className="text-xs text-neutral-400 dark:text-neutral-500">
+                Esta atividade também vai aparecer na agenda dela, e o horário fica reservado — ela não vai poder marcar outra coisa nesse mesmo horário.
+              </p>
+            )}
+          </div>
+        )}
         <div className="space-y-1">
           <label className="field-label">Prazo</label>
           <input

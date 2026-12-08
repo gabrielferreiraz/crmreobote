@@ -10,6 +10,7 @@ import { hasCalendarWriteScope } from "@/lib/google-calendar-oauth";
 import { parseBrazilDateTime } from "@/lib/timezone";
 import { recordUndoableAction } from "@/lib/undo/record";
 import { validateTaskLinks } from "@/lib/task-link-guard";
+import { allowsCompanion, isEligibleCompanion, findScheduleConflict, findCompanionBlock } from "@/lib/task-companions";
 import type { DeleteSnapshotPayload, FieldUpdatePayload } from "@/lib/undo/types";
 import { enqueueWebhookEvent, buildTaskWebhookPayload } from "@/lib/webhooks/enqueue";
 import { readJsonObjectOrError } from "@/lib/read-body";
@@ -23,7 +24,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const body = await readJsonObjectOrError(req);
   if (body instanceof NextResponse) return body;
-  const { title, description, dueAt, completed, meetingOutcome, callOutcome, dealId, contactId } = body as {
+  const { title, description, dueAt, completed, meetingOutcome, callOutcome, dealId, contactId, companionId } = body as {
     title?: string;
     description?: string;
     dueAt?: string | null;
@@ -43,6 +44,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     // qualquer papel com acesso à tarefa pode trocar, não só o Dono.
     dealId?: string | null;
     contactId?: string | null;
+    // Convidar/trocar/remover o acompanhante da Visita/Videochamada (ver
+    // lib/task-companions.ts) — `undefined` nunca toca o valor atual,
+    // `null`/"" remove, um id troca pelo novo (revalidado abaixo, mesmas
+    // regras da criação).
+    companionId?: string | null;
   };
 
   if (meetingOutcome !== undefined && !VALID_MEETING_OUTCOMES.includes(meetingOutcome)) {
@@ -100,6 +106,48 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       if (!links.ok) return NextResponse.json({ error: links.error }, { status: 400 });
     }
 
+    // Acompanhante (ver lib/task-companions.ts) — mesmas regras da criação.
+    // `undefined` nunca toca o atual; `null`/"" remove; um id troca, revalidado
+    // por completo (não só o que mudou — trocar o dueAt também pode abrir um
+    // conflito novo pra um acompanhante que já estava lá).
+    const newCompanionId = companionId === undefined ? undefined : companionId || null;
+    const effectiveCompanionId = newCompanionId === undefined ? existing.companionId : newCompanionId;
+    const effectiveDueAt =
+      meetingOutcome === "RESCHEDULED"
+        ? existing.dueAt
+        : dueAt === undefined
+          ? existing.dueAt
+          : dueAt
+            ? parseBrazilDateTime(dueAt)
+            : null;
+    const companionChanged = newCompanionId !== undefined && newCompanionId !== existing.companionId;
+    const dueChanged = meetingOutcome !== "RESCHEDULED" && dueAt !== undefined;
+
+    if (newCompanionId) {
+      if (!allowsCompanion(existing.type)) {
+        return NextResponse.json({ error: "Acompanhante só pode ser marcado em Visita ou Videochamada" }, { status: 400 });
+      }
+      const eligible = await isEligibleCompanion(organizationId, existing.ownerId, newCompanionId);
+      if (!eligible) {
+        return NextResponse.json({ error: "Escolha o supervisor ou um colega da mesma equipe" }, { status: 400 });
+      }
+    }
+    if (effectiveCompanionId && effectiveDueAt && (companionChanged || dueChanged)) {
+      const conflict = await findScheduleConflict(organizationId, effectiveCompanionId, effectiveDueAt, existing.id);
+      if (conflict) {
+        return NextResponse.json({ error: "Esse acompanhante já tem um compromisso marcado nesse horário" }, { status: 409 });
+      }
+    }
+    if (dueChanged && effectiveDueAt) {
+      const blockedByOther = await findCompanionBlock(organizationId, existing.ownerId, effectiveDueAt, existing.id);
+      if (blockedByOther) {
+        return NextResponse.json(
+          { error: "Você foi convidado para acompanhar outra atividade nesse horário e não pode marcar mais nada nele" },
+          { status: 409 },
+        );
+      }
+    }
+
     // ── Validação ANTES de qualquer escrita ────────────────────────────────
     // (antes a Activity era criada e SÓ DEPOIS vinha o 400 "informe o
     // resultado" — deixava uma Activity PENDING órfã a cada tentativa.)
@@ -144,6 +192,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       // responsabilidade da Task nova.
       completedAt:
         meetingOutcome === "RESCHEDULED" ? new Date() : completed === undefined ? undefined : completed ? new Date() : null,
+      companionId: newCompanionId,
     };
 
     // ── Escritas numa transação só (auditoria 09/2026) ──────────────────────
@@ -247,7 +296,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return tx.task.update({
         where: { id },
         data: updateData,
-        include: { deal: true, contact: true, owner: { select: USER_PUBLIC_SELECT } },
+        include: {
+          deal: true,
+          contact: true,
+          owner: { select: USER_PUBLIC_SELECT },
+          companion: { select: USER_PUBLIC_SELECT },
+        },
       });
     });
 

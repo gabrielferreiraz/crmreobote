@@ -75,6 +75,20 @@ export function scopeWhere(scope: DealScope) {
 }
 
 /**
+ * Mesma ideia de scopeWhere, mas pra LISTAS de Task (Agenda): quem está no
+ * escopo como dono OU como acompanhante de uma Visita/Videochamada (ver
+ * lib/task-companions.ts) — pedido do usuário, 12/2026: a tarefa marcada
+ * pelo consultor com o supervisor/colega precisa aparecer na agenda dos
+ * dois. `taskScopeWhere` (lib/deals/split.ts) é o equivalente pra abrir UMA
+ * tarefa por id (PUT/DELETE); este aqui é só pra lista.
+ */
+export function taskListScopeWhere(scope: DealScope) {
+  return scope.type === "owners"
+    ? { OR: [{ ownerId: { in: scope.ownerIds } }, { companionId: { in: scope.ownerIds } }] }
+    : {};
+}
+
+/**
  * Mesma ideia de scopeWhere, mas pra WhatsAppMessage (não tem campo de dono
  * próprio, só a relação "instance" — cada vendedor tem seu próprio número
  * conectado, WhatsAppInstance.userId). Filtrar por relação obriga um JOIN;

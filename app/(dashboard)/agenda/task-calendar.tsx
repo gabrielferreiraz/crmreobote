@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -32,6 +33,7 @@ import {
   Briefcase,
   User,
   CircleCheck,
+  Plus,
 } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { requestJson } from "@/lib/client-request";
@@ -44,6 +46,7 @@ import { buildGoogleCalendarUrl } from "@/lib/google-calendar";
 import type { Task } from "./task-row";
 import { TaskDetailModal } from "./task-detail-modal";
 import { EditTaskDialog } from "./edit-task-dialog";
+import { NewTaskDialog } from "@/components/new-task-dialog";
 import { GoogleEventDetailModal } from "./google-event-detail-modal";
 import { useMeetingOutcomeGate } from "./use-meeting-outcome-gate";
 import type { Option } from "./tasks-list";
@@ -83,6 +86,14 @@ function isSameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
+/** Prazo pré-preenchido pro NewTaskDialog ("Nova tarefa" num dia vazio do
+ * calendário) — o dia já vem certo, só falta a pessoa escolher a hora; 09:00
+ * é só um ponto de partida razoável (comercial), livre pra trocar. */
+function toQuickCreateDueAt(day: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T09:00`;
+}
+
 export function TaskCalendar({
   tasks,
   onToggle,
@@ -93,6 +104,7 @@ export function TaskCalendar({
   showOwner,
   googleEvents = [],
   deals,
+  isWhatsAppConnected,
 }: {
   tasks: Task[];
   onToggle: (
@@ -119,12 +131,19 @@ export function TaskCalendar({
   googleEvents?: GoogleEvent[];
   /** Repassado pro TaskDetailModal — habilita o botão "Editar" (ver EditTaskDialog). */
   deals?: Option[];
+  /** Repassado pro NewTaskDialog ("Nova tarefa" no dia vazio) — ver components/new-task-dialog.tsx. */
+  isWhatsAppConnected?: boolean;
 }) {
+  const router = useRouter();
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedDayTask, setSelectedDayTask] = useState<Task | null>(null);
   const [selectedDayGoogleEvent, setSelectedDayGoogleEvent] = useState<GoogleEvent | null>(null);
+  // "Nova tarefa" aberto a partir do dia vazio do calendário (ver botão no
+  // estado "Nenhum compromisso neste dia" abaixo) — o Prazo já vem com o dia
+  // clicado, só falta a hora.
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   // Arrastar-e-soltar — seleção múltipla opcional (botão "Selecionar",
   // mesmo padrão de WhatsApp Conversas): arrastar uma tarefa que FAZ parte
   // da seleção move a seleção inteira; arrastar qualquer outra move só ela,
@@ -342,6 +361,7 @@ export function TaskCalendar({
     setSelectedDay(null);
     setSelectedDayTask(null);
     setSelectedDayGoogleEvent(null);
+    setQuickCreateOpen(false);
   }
 
   return (
@@ -535,9 +555,15 @@ export function TaskCalendar({
                     )}
                   </div>
                 </div>
-                <button type="button" onClick={closeSelectedDay} className="icon-btn" aria-label="Fechar agenda do dia">
-                  <X className="h-4 w-4" strokeWidth={2} />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button type="button" onClick={() => setQuickCreateOpen(true)} className="btn-primary btn-sm">
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    Nova tarefa
+                  </button>
+                  <button type="button" onClick={closeSelectedDay} className="icon-btn" aria-label="Fechar agenda do dia">
+                    <X className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </div>
               </div>
             </header>
 
@@ -573,6 +599,19 @@ export function TaskCalendar({
               )}
             </div>
           </div>
+
+          {quickCreateOpen && selectedDay && (
+            <NewTaskDialog
+              deals={deals ?? []}
+              isWhatsAppConnected={isWhatsAppConnected}
+              initialDueAt={toQuickCreateDueAt(selectedDay)}
+              onClose={() => setQuickCreateOpen(false)}
+              onCreated={() => {
+                setQuickCreateOpen(false);
+                router.refresh();
+              }}
+            />
+          )}
 
           {selectedDayTask && (
             <TaskDetailModal
@@ -678,7 +717,7 @@ export function TaskCalendar({
  * meio do caminho, senão seria impossível mover o cursor pra dentro do
  * painel pra clicar em algo lá.
  */
-function useHoverCard(openDelayMs = 350, closeDelayMs = 200) {
+function useHoverCard(openDelayMs = 650, closeDelayMs = 200) {
   const [open, setOpen] = useState(false);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1025,74 +1064,6 @@ function TaskPreviewCard({
   );
 }
 
-/** Conteúdo do preview do "+N mais" — lista só o que estoura das 3 bolhas
- * visíveis na célula (não repete o que já está à mostra ali do lado), cada
- * linha clicável pra ir direto no detalhe (sem precisar abrir o dia inteiro
- * primeiro). */
-function OverflowPreviewList({
-  tasks,
-  googleEvents,
-  onOpenTask,
-  onOpenGoogleEvent,
-}: {
-  tasks: Task[];
-  googleEvents: GoogleEvent[];
-  onOpenTask: (task: Task) => void;
-  onOpenGoogleEvent: (event: GoogleEvent) => void;
-}) {
-  return (
-    <div className="w-60 space-y-0.5">
-      {tasks.map((t) => {
-        const Icon = TASK_TYPE_ICON[t.type] ?? TASK_TYPE_ICON.OTHER;
-        // Pedido explícito: liderar pelo nome do cliente/negócio, não pelo
-        // título da tarefa — numa lista de vários compromissos amontoados,
-        // "WhatsApp: mandar mensagem" repetido não deixa claro de QUEM é
-        // cada um; o nome é o que de fato diferencia uma linha da outra.
-        // Sem contato/negócio vinculado, cai no título mesmo (nunca fica
-        // uma linha em branco).
-        const personLabel = t.contact?.name ?? t.deal?.name ?? null;
-        const completed = !!t.completedAt;
-        return (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => onOpenTask(t)}
-            className="flex w-full items-start gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-          >
-            <Icon className="mt-0.5 h-3 w-3 shrink-0 text-neutral-400 dark:text-neutral-500" strokeWidth={2} />
-            <span className="min-w-0 flex-1">
-              <span
-                className={`block truncate font-medium ${
-                  completed ? "text-neutral-400 line-through dark:text-neutral-500" : "text-neutral-800 dark:text-neutral-200"
-                }`}
-              >
-                {personLabel ?? t.title}
-              </span>
-              {personLabel && <span className="block truncate text-neutral-400 dark:text-neutral-500">{t.title}</span>}
-            </span>
-            {t.dueAt && (
-              <span className="shrink-0 pt-0.5 text-neutral-400 dark:text-neutral-500">
-                {new Date(t.dueAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {googleEvents.map((e) => (
-        <button
-          key={e.id}
-          type="button"
-          onClick={() => onOpenGoogleEvent(e)}
-          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10"
-        >
-          <CalendarIcon className="h-3 w-3 shrink-0" strokeWidth={2} />
-          <span className="min-w-0 flex-1 truncate">{e.title}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function formatDayHeading(date: Date) {
   const label = date.toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -1291,16 +1262,17 @@ function DayCell({
   onRequestEdit: (task: Task) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: dateKey(day), disabled: !draggable });
-  const visible = dayTasks.slice(0, 3);
-  const visibleGoogle = dayGoogleEvents.slice(0, Math.max(0, 3 - visible.length));
-  // O que estoura das 3 bolhas visíveis — o preview de hover do "+N mais"
-  // mostra exatamente isto (ver OverflowPreviewList), não repete quem já
-  // está visível na célula do lado.
-  const overflowTasks = dayTasks.slice(visible.length);
-  const overflowGoogle = dayGoogleEvents.slice(visibleGoogle.length);
-  const overflow = overflowTasks.length + overflowGoogle.length;
-  const overflowTriggerRef = useRef<HTMLButtonElement>(null);
-  const { open: overflowOpen, show: showOverflow, scheduleHide: hideOverflow, hideNow: hideOverflowNow } = useHoverCard();
+  // "Mais N" NÃO abre mais o dia inteiro nem um preview flutuante pro lado —
+  // pedido do usuário: amplia a PRÓPRIA célula pra baixo (a semana toda cresce
+  // junto, é como grade CSS funciona), e se ainda sobrar, rola dentro da
+  // célula (ver o scroll no container abaixo). "Mostrar menos" volta ao
+  // tamanho de sempre.
+  const [expanded, setExpanded] = useState(false);
+  const totalItems = dayTasks.length + dayGoogleEvents.length;
+  const canExpand = totalItems > 3;
+  const visible = expanded ? dayTasks : dayTasks.slice(0, 3);
+  const visibleGoogle = expanded ? dayGoogleEvents : dayGoogleEvents.slice(0, Math.max(0, 3 - visible.length));
+  const overflowCount = expanded ? 0 : totalItems - visible.length - visibleGoogle.length;
 
   return (
     <div
@@ -1324,7 +1296,7 @@ function DayCell({
       >
         {day.getDate()}
       </span>
-      <div className="space-y-0.5">
+      <div className={expanded ? "scrollbar-thin max-h-[280px] space-y-0.5 overflow-y-auto pr-0.5" : "space-y-0.5"}>
         {visible.map((t) => (
           <TaskPill
             key={t.id}
@@ -1372,37 +1344,19 @@ function DayCell({
             </span>
           </button>
         ))}
-        {overflow > 0 && (
-          <>
-            <button
-              ref={overflowTriggerRef}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenDay();
-              }}
-              onMouseEnter={showOverflow}
-              onMouseLeave={hideOverflow}
-              className="mt-0.5 rounded-md bg-neutral-100 px-2 py-1 text-xs font-semibold text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
-            >
-              Mais {overflow}
-            </button>
-            <HoverFloatingPanel open={overflowOpen} triggerRef={overflowTriggerRef} onMouseEnter={showOverflow} onMouseLeave={hideOverflow}>
-              <OverflowPreviewList
-                tasks={overflowTasks}
-                googleEvents={overflowGoogle}
-                onOpenTask={(t) => {
-                  hideOverflowNow();
-                  onOpenTask(t);
-                }}
-                onOpenGoogleEvent={(ev) => {
-                  hideOverflowNow();
-                  onOpenGoogleEvent(ev);
-                }}
-              />
-            </HoverFloatingPanel>
-          </>
-        )}
       </div>
+      {canExpand && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setExpanded((v) => !v);
+          }}
+          className="mt-0.5 w-full rounded-md bg-neutral-100 px-2 py-1 text-xs font-semibold text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+        >
+          {expanded ? "Mostrar menos" : `Mais ${overflowCount}`}
+        </button>
+      )}
     </div>
   );
 }

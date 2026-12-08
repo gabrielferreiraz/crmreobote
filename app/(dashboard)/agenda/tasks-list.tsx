@@ -450,6 +450,7 @@ export function TasksList({
               showOwner={showOwner}
               googleEvents={showGoogleEvents ? googleCalendar.events : []}
               deals={deals}
+              isWhatsAppConnected={isWhatsAppConnected}
             />
           ) : noResults ? (
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800">

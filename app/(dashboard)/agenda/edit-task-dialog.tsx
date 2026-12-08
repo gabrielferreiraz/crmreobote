@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ContactSearchInput } from "@/components/contact-search-input";
 import { Select } from "@/components/select";
+import { TaskCompanionSelect } from "@/components/task-companion-select";
 import { FieldError, focusField } from "@/components/field-error";
 import { VoiceInputButton, appendDictatedText } from "@/components/voice-input-button";
 import { useVoiceTranscription } from "@/lib/use-voice-transcription";
@@ -57,6 +58,9 @@ export function EditTaskDialog({
   const setDescription = descriptionDictation.setValue;
   const [contactId, setContactId] = useState(task.contact?.id ?? "");
   const [dealId, setDealId] = useState(task.deal?.id ?? "");
+  // "Levar alguém junto" (ver lib/task-companions.ts) — só em Visita/
+  // Videochamada; `type` não muda aqui (ver comentário no topo do arquivo).
+  const [companionId, setCompanionId] = useState(task.companion?.id ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Título vazio é validado ao enviar (o botão Salvar não fica mais desabilitado em silêncio — achado M3 do QA).
@@ -84,6 +88,7 @@ export function EditTaskDialog({
         dueAt: dueAt ? new Date(dueAt).toISOString() : null,
         dealId: dealId || null,
         contactId: contactId || null,
+        ...((task.type === "VISIT" || task.type === "VIDEO_CALL") ? { companionId: companionId || null } : {}),
       }),
     });
 
@@ -148,6 +153,17 @@ export function EditTaskDialog({
             options={[{ value: "", label: "—" }, ...deals.map((d) => ({ value: d.id, label: d.name }))]}
           />
         </div>
+        {(task.type === "VISIT" || task.type === "VIDEO_CALL") && (
+          <div className="space-y-1">
+            <label className="field-label">Levar alguém junto (opcional)</label>
+            <TaskCompanionSelect value={companionId} onChange={setCompanionId} ownerId={task.owner.id} />
+            {companionId && (
+              <p className="text-xs text-neutral-400 dark:text-neutral-500">
+                Esta atividade também aparece na agenda dela, e o horário fica reservado — ela não vai poder marcar outra coisa nesse mesmo horário.
+              </p>
+            )}
+          </div>
+        )}
         <div className="space-y-1">
           <label className="field-label"> Nome Contato (opcional)</label>
           <ContactSearchInput value={contactId} selectedLabel={task.contact?.name} onChange={(id) => setContactId(id)} />

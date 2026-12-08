@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { scopeWhere } from "@/lib/team-scope";
+import { taskListScopeWhere } from "@/lib/team-scope";
 import { dealScopeWhere } from "@/lib/deals/split";
 import { getSharedScope } from "@/lib/share-groups";
 import { resolveAvatarUrlMap } from "@/lib/r2";
@@ -42,8 +42,8 @@ export default async function AgendaPage({
       prisma.task.findMany({
         where: {
           organizationId,
-          ...scopeWhere(scope),
-          OR: [{ completedAt: null }, { completedAt: { gte: completedSince } }],
+          ...taskListScopeWhere(scope),
+          AND: [{ OR: [{ completedAt: null }, { completedAt: { gte: completedSince } }] }],
         },
         orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }],
         take: TASKS_FETCH_CAP,
@@ -72,6 +72,7 @@ export default async function AgendaPage({
             select: { id: true, name: true, phone: true, whatsapp: true, source: true, email: true, jobTitle: true, company: true, city: true },
           },
           owner: { select: { id: true, name: true, image: true } },
+          companion: { select: { id: true, name: true } },
         },
       }),
       prisma.organizationUser.findMany({

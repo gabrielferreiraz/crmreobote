@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleAlert, ChevronRight, CalendarPlus, MessageCircle } from "lucide-react";
+import { CircleAlert, ChevronRight, CalendarPlus, MessageCircle, Users } from "lucide-react";
 import { TASK_TYPE_LABELS, TASK_TYPE_ICON, TASK_TYPE_COLOR } from "@/lib/task-icons";
 import { Avatar } from "@/components/avatar";
 import { AnimatedCheck } from "@/components/animated-check";
@@ -38,6 +38,9 @@ export type Task = {
     city?: string | null;
   } | null;
   owner: { id: string; name: string; photoUrl: string | null };
+  // Supervisor/colega de equipe convidado pra ir junto numa Visita/
+  // Videochamada (ver lib/task-companions.ts) — null na maioria das tarefas.
+  companion?: { id: string; name: string } | null;
 };
 
 /**
@@ -252,6 +255,15 @@ export function TaskRow({
                 <>
                   <span className="text-neutral-300 dark:text-neutral-700">·</span>
                   <span className="min-w-0 truncate">{secondaryIdentity}</span>
+                </>
+              )}
+              {task.companion && (
+                <>
+                  <span className="text-neutral-300 dark:text-neutral-700">·</span>
+                  <span className="inline-flex min-w-0 shrink-0 items-center gap-1 truncate" title={`Vai junto: ${task.companion.name}`}>
+                    <Users className="h-3 w-3 shrink-0" strokeWidth={2} />
+                    {task.companion.name}
+                  </span>
                 </>
               )}
             </div>

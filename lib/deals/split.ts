@@ -30,13 +30,19 @@ export function dealScopeWhere(scope: DealScope): Prisma.DealWhereInput {
  * Filtro de TAREFA por escopo, pras rotas que abrem UMA tarefa por id: a tarefa
  * é de alguém do escopo (como sempre) OU pertence a um negócio em que alguém do
  * escopo é co-responsável — sem isso o co-responsável via a tarefa do negócio
- * na tela e levava "não encontrado" ao tentar concluí-la. Listas (Agenda) NÃO
- * usam isto: continuam só com as tarefas de cada um.
+ * na tela e levava "não encontrado" ao tentar concluí-la. Inclui também quem
+ * do escopo é ACOMPANHANTE da Visita/Videochamada (ver lib/task-companions.ts)
+ * — o supervisor/colega convidado precisa conseguir abrir e concluir a mesma
+ * tarefa. Listas (Agenda) NÃO usam isto pro lado dos negócios: continuam só
+ * com as tarefas de cada um (ver taskListScopeWhere em lib/team-scope.ts pro
+ * acompanhante nas listas).
  */
 export function taskScopeWhere(scope: DealScope): Prisma.TaskWhereInput {
   if (scope.type !== "owners") return {};
   const ids = { in: scope.ownerIds };
-  return { AND: [{ OR: [{ ownerId: ids }, { deal: { participants: { some: { userId: ids } } } }] }] };
+  return {
+    AND: [{ OR: [{ ownerId: ids }, { companionId: ids }, { deal: { participants: { some: { userId: ids } } } }] }],
+  };
 }
 
 /** Ids dos negócios em que alguém do escopo é co-responsável (pra consultas SQL cruas, que não usam o Prisma). */

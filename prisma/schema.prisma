@@ -198,6 +198,7 @@ model User {
   orgs                        OrganizationUser[]
   dealsOwned                  Deal[]
   tasksOwned                  Task[]
+  tasksAsCompanion            Task[]                    @relation("TaskCompanion")
   activities                  Activity[]
   teamsLed                    Team[]                    @relation("TeamLeader")
   teamsManaged                Team[]                    @relation("TeamManager")
@@ -3436,11 +3437,22 @@ model Task {
   // real. Nulo em toda Task de outro tipo, e em Task VIDEO_CALL/VISIT criada
   // antes desta coluna existir (PUT cria a Activity na hora nesse caso).
   activityId               String?   @unique
+  // Quem vai ACOMPANHAR esta Visita/Videochamada (pedido do usuário,
+  // 12/2026): o supervisor do consultor ou outro consultor da mesma equipe
+  // (ver lib/task-companions.ts — elegibilidade restrita à equipe de quem é
+  // o dono da Task). Só preenchido em type VISIT/VIDEO_CALL. A tarefa passa
+  // a aparecer na Agenda dos DOIS (ver taskListScopeWhere em
+  // lib/team-scope.ts), e o horário exato (dueAt) fica reservado pro
+  // acompanhante — nenhuma outra Task pode usar o mesmo dueAt pra ele,
+  // nem como dono nem como acompanhante de novo (findScheduleConflict/
+  // findCompanionBlock). Null = tarefa sem acompanhante (a maioria).
+  companionId              String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   contact      Contact?     @relation(fields: [contactId], references: [id])
   owner        User         @relation(fields: [ownerId], references: [id])
+  companion    User?        @relation("TaskCompanion", fields: [companionId], references: [id], onDelete: SetNull)
   activity     Activity?    @relation(fields: [activityId], references: [id], onDelete: SetNull)
   // Trava "1 videochamada por horário por consultor" (agendamento via API v1)
   // vive só na migration como índice único PARCIAL (WHERE type='VIDEO_CALL'),
@@ -3457,6 +3469,10 @@ model Task {
   // (Dono/Gerente, sem filtro de ownerId) — o índice acima (com ownerId) só
   // ajuda a ordenação quando o filtro de dono também está presente.
   @@index([organizationId, completedAt, dueAt])
+  // Mesma ideia do índice (organizationId, ownerId, dueAt) acima, pro lado do
+  // acompanhante — a Agenda dele filtra/ordena por isto, e a trava de
+  // conflito de horário (findScheduleConflict/findCompanionBlock) também.
+  @@index([organizationId, companionId, dueAt])
 }
 
 enum TaskType {

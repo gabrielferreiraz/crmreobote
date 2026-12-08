@@ -15,6 +15,8 @@ import {
   UserCheck,
   Trash2,
   Pencil,
+  Users,
+  ExternalLink,
 } from "lucide-react";
 import { TASK_TYPE_ICON, TASK_TYPE_COLOR } from "@/lib/task-icons";
 import { Avatar } from "@/components/avatar";
@@ -98,8 +100,6 @@ export function TaskDetailModal({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editing, setEditing] = useState(false);
 
-  // Link para o chat interno do CRM
-  const crmChatUrl = task.contact ? `/whatsapp/conversas?contactId=${task.contact.id}` : "";
   const phoneUrl = task.contact?.phone ? `tel:${task.contact.phone}` : "";
   const emailUrl = task.contact?.email ? `mailto:${task.contact.email}` : "";
 
@@ -205,9 +205,10 @@ export function TaskDetailModal({
               <Link
                 href={`/negocios/${task.deal.id}`}
                 onClick={onClose}
-                className="flex items-center gap-1 text-neutral-800 hover:text-neutral-900 hover:underline dark:text-neutral-200 dark:hover:text-white font-medium truncate max-w-[200px]"
+                className="flex items-center gap-1 text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300 font-medium truncate max-w-[200px]"
               >
-                {task.deal.name}
+                <span className="truncate">{task.deal.name}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={2} />
                 {task.deal.value != null && (
                   <span className="text-emerald-600 dark:text-emerald-400 text-xs ml-1 font-bold">
                     ({new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(Number(task.deal.value))})
@@ -227,9 +228,10 @@ export function TaskDetailModal({
               <Link
                 href={`/clientes/${task.contact.id}`}
                 onClick={onClose}
-                className="text-neutral-800 hover:text-neutral-900 hover:underline dark:text-neutral-200 dark:hover:text-white font-medium truncate max-w-[200px]"
+                className="flex items-center gap-1 text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300 font-medium truncate max-w-[200px]"
               >
-                {task.contact.name}
+                <span className="truncate">{task.contact.name}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={2} />
               </Link>
             </div>
           )}
@@ -246,6 +248,19 @@ export function TaskDetailModal({
             </div>
           </div>
 
+          {/* Acompanhante — supervisor/colega de equipe convidado pra ir
+              junto (ver lib/task-companions.ts); também aparece na agenda
+              dele, e o horário fica reservado pra ele. */}
+          {task.companion && (
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-neutral-500 dark:text-neutral-400">
+                <Users className="h-4 w-4 shrink-0" strokeWidth={2} />
+                <span>Vai junto</span>
+              </div>
+              <span className="text-neutral-800 dark:text-neutral-200 font-medium">{task.companion.name}</span>
+            </div>
+          )}
+
           {/* Criado em — data/hora real de quando a tarefa nasceu (banco ou,
               pra quem migrou do Agendor, a "Data de cadastro" da planilha
               antiga, ver scripts/agendor/import-tarefas.ts), não confundir
@@ -260,20 +275,8 @@ export function TaskDetailModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="pt-4 mt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {/* Botão de abrir Chat no CRM (se WhatsApp e contato existirem) */}
-            {task.type === "WHATSAPP" && task.contact && (
-              <Link
-                href={crmChatUrl}
-                onClick={onClose}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors dark:border-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:bg-emerald-500/20"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                Conversar no CRM
-              </Link>
-            )}
-
+        <div className="pt-4 mt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Ligação ou E-mail rápido */}
             {task.type === "CALL" && task.contact?.phone && (
               <a
@@ -309,12 +312,12 @@ export function TaskDetailModal({
                   <rect x="6" y="9" width="12" height="9" rx="1" fill="white"/>
                   <text x="12" y="16" fill="#4285F4" fontFamily="sans-serif" fontSize="8" fontWeight="bold" textAnchor="middle">31</text>
                 </svg>
-                <span>Google Agenda</span>
+                <span>Adicionar ao Google Agenda</span>
               </a>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Editar — título, prazo, negócio ("trocar de negócio") e
                 contato; qualquer papel com acesso à tarefa vê este botão
                 (ver EditTaskDialog e PUT /api/tasks/[id]). */}

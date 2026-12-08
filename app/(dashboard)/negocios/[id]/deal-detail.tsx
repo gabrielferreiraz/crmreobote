@@ -41,6 +41,7 @@ import type { ProposalDTO } from "@/lib/proposals/types";
 import { trackUse } from "@/lib/feature-usage/track";
 import { CompleteRequiredFieldsDialog, type RequirableFieldValues } from "@/components/complete-required-fields-dialog";
 import type { RequirableDealField } from "@/lib/deal-required-fields";
+import { TaskCompanionSelect } from "@/components/task-companion-select";
 
 const COMPOSER_TABS = [...ACTIVITY_TABS, { type: "PROPOSAL", label: "Proposta", icon: FileText }];
 
@@ -743,6 +744,10 @@ export function DealDetail({
   // schema) — campo próprio porque o nome do campo que o servidor espera
   // também é diferente (callOutcome, não meetingOutcome).
   const [callOutcome, setCallOutcome] = useState<"ANSWERED" | "NOT_ANSWERED" | null>(null);
+  // Supervisor/colega pra ir junto na Visita/Videochamada (ver
+  // lib/task-companions.ts) — só pedido quando tem Prazo (é a Task com
+  // dueAt que fica reservada pra ele, ver findCompanionBlock).
+  const [companionId, setCompanionId] = useState("");
   // Id da Task VIDEO_CALL/VISIT/CALL sendo concluída — abre o
   // MeetingOutcomeDialog em vez de concluir direto (ver toggleTask).
   const [meetingOutcomeTaskId, setMeetingOutcomeTaskId] = useState<string | null>(null);
@@ -1281,6 +1286,7 @@ export function DealDetail({
     // meio composto deixaria estado "fantasma" esperando pra ser usado numa
     // aba errada (ex.: Nota) na próxima vez que voltar pro WhatsApp.
     if (type !== "WHATSAPP") setScheduleWhatsApp({ enabled: false, message: "" });
+    if (type !== "VIDEO_CALL" && type !== "VISIT") setCompanionId("");
   }
 
   useEffect(() => {
@@ -1342,6 +1348,7 @@ export function DealDetail({
             // card na timeline do negócio também não ficavam editáveis depois.
             ownerId: deal.owner.id,
             activityId,
+            ...(isMeetingOrVisit && companionId ? { companionId } : {}),
           },
         },
         { errorMessage: "A atividade foi registrada, mas a tarefa com prazo não foi criada." },
@@ -1378,6 +1385,7 @@ export function DealDetail({
     setDueTime("");
     setMeetingOutcome(null);
     setCallOutcome(null);
+    setCompanionId("");
     setScheduleWhatsApp({ enabled: false, message: "" });
     setSaving(false);
     setMobileComposerOpen(false);
@@ -1970,6 +1978,12 @@ export function DealDetail({
                   })}
                 </div>
               )}
+              {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && dueDate && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-neutral-700 dark:text-neutral-400">Levar alguém junto (opcional)</label>
+                  <TaskCompanionSelect value={companionId} onChange={setCompanionId} ownerId={deal.owner.id} />
+                </div>
+              )}
               <div className="flex items-end justify-between gap-3">
                 <div className="flex gap-2">
                   <div className="space-y-1">
@@ -2477,6 +2491,12 @@ export function DealDetail({
                         </button>
                       );
                     })}
+                  </div>
+                )}
+                {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && dueDate && (
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Levar alguém junto (opcional)</label>
+                    <TaskCompanionSelect value={companionId} onChange={setCompanionId} ownerId={deal.owner.id} />
                   </div>
                 )}
                 <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end sm:justify-between">
