@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare2, Eye, MinusSquare, Percent, Printer, Square, X, ChevronRight } from "lucide-react";
@@ -113,6 +113,45 @@ function writeUrl(state: TableBrowserInitialState) {
   window.history.replaceState(null, "", `/tabelas${params.size ? `?${params}` : ""}`);
 }
 
+const SCROLL_KEY = "tabelas-scroll";
+
+/**
+ * Guarda até onde a pessoa rolou a lista (a área da tabela no desktop, a página
+ * no celular) e devolve ao voltar do detalhe do grupo. Fica por aba
+ * (sessionStorage) e só vale pra mesma busca/filtro/ordenação — com outra, a
+ * lista começa do topo.
+ */
+function useRememberScroll(listRef: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SCROLL_KEY) ?? "null") as { q: string; list: number; page: number } | null;
+      if (!saved || saved.q !== window.location.search) return;
+      if (listRef.current) listRef.current.scrollTop = saved.list;
+      window.scrollTo(0, saved.page);
+    } catch { /* sessionStorage indisponível: abre do topo */ }
+  }, [listRef]);
+
+  useEffect(() => {
+    let frame = 0;
+    const save = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        try {
+          sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ q: window.location.search, list: listRef.current?.scrollTop ?? 0, page: window.scrollY }));
+        } catch { /* ignora */ }
+      });
+    };
+    const list = listRef.current;
+    list?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("scroll", save, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      list?.removeEventListener("scroll", save);
+      window.removeEventListener("scroll", save);
+    };
+  }, [listRef]);
+}
+
 export function TablesBrowser({ tables, initialState, canAdjust }: { tables: ServopaTableListView[]; initialState: TableBrowserInitialState; canAdjust: boolean }) {
   const router = useRouter();
   const [state, setState] = useState(initialState);
@@ -120,6 +159,8 @@ export function TablesBrowser({ tables, initialState, canAdjust }: { tables: Ser
   /** Última tabela marcada: com Shift, o clique seguinte marca/desmarca o intervalo até ela. */
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  useRememberScroll(listRef);
   const terms = useMemo(() => [...new Set(tables.map((table) => table.termMonths))].sort((a, b) => a - b), [tables]);
   const rates = useMemo(() => [...new Set(tables.map((table) => table.admEffective))].sort((a, b) => toUnits(a, 4) - toUnits(b, 4)), [tables]);
 
@@ -235,7 +276,7 @@ export function TablesBrowser({ tables, initialState, canAdjust }: { tables: Ser
         <div className="card p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">Nenhuma tabela com esses filtros.</div>
       ) : (
         <>
-          <div className="hidden max-h-[calc(100vh-19rem)] overflow-auto border-y border-neutral-200 md:block dark:border-neutral-800">
+          <div ref={listRef} className="hidden max-h-[calc(100vh-19rem)] overflow-auto border-y border-neutral-200 md:block dark:border-neutral-800">
             <table className="w-full min-w-[960px] text-sm">
               <thead className="sticky top-0 z-10 bg-white dark:bg-neutral-900">
                 <tr className="border-b border-neutral-200 text-left text-xs uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
