@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/empty-state";
 import { CountUpValue } from "@/components/count-up-value";
 import { getCurrentUserArea } from "@/lib/user-area";
 import { HomeAdministrativo } from "./home-administrativo";
+import { HomeRh } from "./home-rh";
 import { StaleDealsList } from "./stale-deals-list";
 import { ActionRequiredCard } from "./action-required-card";
 import { BirthdaysCard } from "./birthdays-card";
@@ -80,6 +81,7 @@ export default async function HomePage() {
   // vendas, que não fazem sentido pra quem não vende (ver conversa que
   // definiu o módulo de Processos).
   const area = await getCurrentUserArea();
+  if (area === "RECURSOS_HUMANOS" && session!.user.role !== "OWNER") return <HomeRh firstName={firstName} />;
   // Financeiro vai direto para o que faz o dia todo: parcelas e comissões.
   if (area === "FINANCEIRO") redirect("/comissoes");
   if (area === "ADMINISTRATIVO" || area === "POS_CONTEMPLACAO") return <HomeAdministrativo />;

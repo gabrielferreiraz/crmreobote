@@ -98,7 +98,7 @@ test("lê o JSON do banco com tolerância e descarta lixo", () => {
 });
 
 test("quatro áreas, todas válidas, e só Vendas não é retaguarda", () => {
-  assert.deepEqual(AREA_OPTIONS.map((o) => o.value), ["VENDAS", "ADMINISTRATIVO", "FINANCEIRO", "POS_CONTEMPLACAO"]);
+  assert.deepEqual(AREA_OPTIONS.map((o) => o.value), ["VENDAS", "ADMINISTRATIVO", "FINANCEIRO", "POS_CONTEMPLACAO", "RECURSOS_HUMANOS"]);
   for (const o of AREA_OPTIONS) {
     assert.equal(isValidArea(o.value), true);
     assert.ok(AREA_LABELS[o.value]);
