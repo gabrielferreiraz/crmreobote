@@ -15,6 +15,7 @@ const SECTION_NAMES: { match: (p: string) => boolean; label: string }[] = [
   { match: (p) => p.startsWith("/agenda"), label: "Agenda" },
   { match: (p) => p.startsWith("/processos"), label: "Processos" },
   { match: (p) => p.startsWith("/relatorios"), label: "Relatórios" },
+  { match: (p) => p.startsWith("/celulares"), label: "Celulares e Tablets" },
   { match: (p) => p.startsWith("/configuracoes") || p.startsWith("/automacoes"), label: "Configurações" },
 ];
 
@@ -29,12 +30,14 @@ export function MobileHeader({
   email,
   signOutAction,
   cardShowUrl,
+  hideSearch = false,
 }: {
   photoUrl: string | null;
   name: string;
   email: string;
   signOutAction: () => Promise<void>;
   cardShowUrl: string | null;
+  hideSearch?: boolean;
 }) {
   const pathname = usePathname();
   const section = SECTION_NAMES.find((s) => s.match(pathname));
@@ -54,7 +57,7 @@ export function MobileHeader({
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        <CommandPalette compact />
+        {!hideSearch && <CommandPalette compact />}
         <NotificationBell />
         <div className="ml-1">
           <UserMenu name={name} email={email} photoUrl={photoUrl} signOutAction={signOutAction} cardShowUrl={cardShowUrl} />
