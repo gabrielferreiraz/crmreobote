@@ -25,7 +25,6 @@ import { ProductivityTipsHost } from "@/components/productivity-tips-host";
 import { HelpCenterProvider } from "@/components/help/help-center";
 import { NewDealButton, NewDealProvider } from "./new-deal-provider";
 import { PainelNichosButton } from "./painel-nichos-button";
-import { PainelBoasVindasButton } from "./painel-boas-vindas-button";
 import { AcademyOnboardingGate } from "@/components/academy/academy-onboarding-gate";
 import { AcademyShortcutHint } from "@/components/academy/academy-shortcut-hint";
 import { isCrmRestrictedByAcademy } from "@/lib/academy-onboarding";
@@ -55,10 +54,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // servidor (GET /api/painel-nichos-sso) — este só decide se o BOTÃO aparece.
   const rhOnly = isRhOnly(membership);
   const canUsePainelNichos = membership.role !== "MEMBER" && !rhOnly;
-  // Link público do painel de boas-vindas (env, lido em tempo de execução). Só aceita http(s):
-  // qualquer outra coisa (vazio, "javascript:") simplesmente não mostra o botão.
-  const boasVindasEnv = process.env.PAINEL_BOAS_VINDAS_URL?.trim() ?? "";
-  const boasVindasUrl = !rhOnly && (boasVindasEnv.startsWith("https://") || boasVindasEnv.startsWith("http://")) ? boasVindasEnv : null;
   // Mesma regra de lib/sheets/access.ts (a página e as rotas conferem de novo).
   const showSheets = !rhOnly && canUseSheets(membership);
   const showRegistrations = membership.role === "OWNER" || membership.area === "ADMINISTRATIVO";
@@ -179,7 +174,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 <NewDealButton />
               )}
               {canUsePainelNichos && <PainelNichosButton />}
-              {boasVindasUrl && <PainelBoasVindasButton href={boasVindasUrl} />}
             </>
           }
           compactActions={
@@ -189,7 +183,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 <NewDealButton compact />
               )}
               {canUsePainelNichos && <PainelNichosButton compact />}
-              {boasVindasUrl && <PainelBoasVindasButton href={boasVindasUrl} compact />}
             </>
           }
           fixedActions={
