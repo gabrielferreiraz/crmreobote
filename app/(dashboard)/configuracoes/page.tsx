@@ -3,6 +3,8 @@ import { Mail, ChevronRight, DatabaseBackup } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireProcessAccess } from "@/lib/processes/access";
+import { getCurrentMembership } from "@/lib/current-membership";
+import { isRhOnly } from "@/lib/areas";
 import { canManageShareGroups } from "@/lib/share-groups";
 import { TestEmailButton } from "./test-email-button";
 import { ConfigSearch, type ConfigSection } from "./config-search";
@@ -10,7 +12,9 @@ import { ConfigSearch, type ConfigSection } from "./config-search";
 export default async function ConfiguracoesPage() {
   const session = await auth();
   const organizationId = session!.user.organizationId!;
-  const isManager = ["OWNER", "MANAGER"].includes(session!.user.role ?? "");
+  const membership = await getCurrentMembership();
+  const rhOnly = membership ? isRhOnly(membership) : false;
+  const isManager = !rhOnly && ["OWNER", "MANAGER"].includes(session!.user.role ?? "");
 
   // As duas não dependem uma da outra (organizationId já vem da sessão) —
   // rodavam em sequência sem motivo técnico, mesmo padrão já corrigido no
@@ -25,7 +29,7 @@ export default async function ConfiguracoesPage() {
   // "Espaço de trabalho", restrito a Dono/Gerente) — precisa alcançar o
   // compartilhamento entre consultores (agora dentro de Equipes, ver
   // configuracoes/equipes/page.tsx) pra própria equipe.
-  const canManageSharing = canManageShareGroups(session!.user.role);
+  const canManageSharing = !rhOnly && canManageShareGroups(session!.user.role);
 
   // Dados puros (sem JSX) — o componente de busca (config-search.tsx)
   // precisa de uma lista plana pra filtrar por termo, incluindo `keywords`
@@ -87,7 +91,7 @@ export default async function ConfiguracoesPage() {
       description: "Times, pipeline e dados do negócio",
       icon: "Building2",
       items: [
-        ...(isManager
+        ...(isManager || rhOnly
           ? [
               {
                 href: "/configuracoes/usuarios",
@@ -288,7 +292,10 @@ export default async function ConfiguracoesPage() {
           },
         ]
       : []),
-  ].filter((section) => section.items.length > 0);
+  ]
+    // RH: sem Automações (são regras de negócios de venda, tela oculta para ele).
+    .map((section) => ({ ...section, items: section.items.filter((item) => !(rhOnly && item.href === "/automacoes")) }))
+    .filter((section) => section.items.length > 0);
 
   return (
     // max-w-5xl (não mais 3xl) — as duas colunas do mosaico (ver
@@ -327,7 +334,7 @@ export default async function ConfiguracoesPage() {
 
       <ConfigSearch sections={sections} />
 
-      {!isManager && !canManageSharing && (
+      {!isManager && !canManageSharing && !rhOnly && (
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
           Apenas donos e gerentes podem alterar configurações do time.
         </p>

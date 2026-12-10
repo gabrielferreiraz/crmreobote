@@ -32,6 +32,7 @@ import { isCrmRestrictedByAcademy } from "@/lib/academy-onboarding";
 import { canUseSheets } from "@/lib/sheets/access";
 import { PushSubscriptionProvider } from "@/lib/use-push-subscription";
 import { DashboardShell } from "./dashboard-shell";
+import { isRhOnly } from "@/lib/areas";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -52,27 +53,29 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Painel de Nichos: só pra quem lidera gente (Supervisor/Gerente) ou Dono
   // — consultor comum (MEMBER) não usa esta ferramenta. Checado de novo no
   // servidor (GET /api/painel-nichos-sso) — este só decide se o BOTÃO aparece.
-  const canUsePainelNichos = membership.role !== "MEMBER";
+  const rhOnly = isRhOnly(membership);
+  const canUsePainelNichos = membership.role !== "MEMBER" && !rhOnly;
   // Link público do painel de boas-vindas (env, lido em tempo de execução). Só aceita http(s):
   // qualquer outra coisa (vazio, "javascript:") simplesmente não mostra o botão.
   const boasVindasEnv = process.env.PAINEL_BOAS_VINDAS_URL?.trim() ?? "";
-  const boasVindasUrl = boasVindasEnv.startsWith("https://") || boasVindasEnv.startsWith("http://") ? boasVindasEnv : null;
+  const boasVindasUrl = !rhOnly && (boasVindasEnv.startsWith("https://") || boasVindasEnv.startsWith("http://")) ? boasVindasEnv : null;
   // Mesma regra de lib/sheets/access.ts (a página e as rotas conferem de novo).
-  const showSheets = canUseSheets(membership);
+  const showSheets = !rhOnly && canUseSheets(membership);
   const showRegistrations = membership.role === "OWNER" || membership.area === "ADMINISTRATIVO";
   // Comissões: quem cuida delas sempre vê (pra montar o módulo antes de
   // ligar); quem vende, só depois de ligado (Organization.commissionStartDate).
   // Administrativo comum não recebe comissão de venda — não vê.
   const showCommissions =
-    membership.role === "OWNER" ||
-    membership.canManageCommissions ||
-    (membership.commissionsActive && !isAdministrativo);
+    !rhOnly &&
+    (membership.role === "OWNER" ||
+      membership.canManageCommissions ||
+      (membership.commissionsActive && !isAdministrativo));
   // ONDE aparece: na fileira de cima só pra quem trabalha com isso todo dia
   // (o Financeiro — marcado em "Cuida das comissões" e não Dono). A fileira
   // já não cabia inteira em notebook com o item a mais; pra consultor e Dono
   // comissão é consulta de vez em quando, então mora no menu da foto
   // (UserMenu), junto de perfil e cartão. No celular segue na folha "Mais".
-  const commissionsInTopNav = membership.canManageCommissions && membership.role !== "OWNER";
+  const commissionsInTopNav = !rhOnly && membership.canManageCommissions && membership.role !== "OWNER";
   const commissionsMenuLink =
     showCommissions && !commissionsInTopNav
       ? { label: membership.role === "OWNER" || membership.canManageCommissions ? "Comissões" : "Minha comissão" }
@@ -142,7 +145,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         gatilhos, sem estado próprio. Ver comentário completo em
         components/command-palette.tsx (o bug real que isso corrige: Cmd+K
         abria 2 modais de busca empilhados, um por header). */}
-    <CommandPaletteProvider>
+    <CommandPaletteProvider disabled={rhOnly}>
     <NewDealProvider currentUserId={session.user.id} enabled={!isAdministrativo}>
     {/* Central de ajuda (botão flutuante + painel + tour guiado) montada 1x
         aqui, mesmo padrão dos dois providers acima. Precisa do papel e da
@@ -158,6 +161,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         email={session.user.email ?? ""}
         signOutAction={handleSignOut}
         cardShowUrl={cardShowUrl}
+        hideSearch={rhOnly}
       />
 
       <header className="surface-glass relative z-30 hidden h-14 shrink-0 items-center gap-6 border-x-0 border-t-0 px-6 lg:flex">
@@ -167,10 +171,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </Link>
 
         <AdaptiveHeaderRow
-          nav={<TopNavLinks area={membership.area} isAdministrativo={isAdministrativo} showCommissions={commissionsInTopNav} showSheets={showSheets} showRegistrations={showRegistrations} showLista50={membership.lista50Enabled} />}
+          nav={<TopNavLinks rhOnly={rhOnly} area={membership.area} isAdministrativo={isAdministrativo} showCommissions={commissionsInTopNav} showSheets={showSheets} showRegistrations={showRegistrations} showLista50={membership.lista50Enabled} />}
           fullActions={
             <>
-              <CommandPalette />
+              {!rhOnly && <CommandPalette />}
               {!isAdministrativo && (
                 <NewDealButton />
               )}
@@ -180,7 +184,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           }
           compactActions={
             <>
-              <CommandPalette compact />
+              {!rhOnly && <CommandPalette compact />}
               {!isAdministrativo && (
                 <NewDealButton compact />
               )}
@@ -235,9 +239,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
       </header>
 
-      <AppMain>{children}</AppMain>
+      <AppMain rhOnly={rhOnly}>{children}</AppMain>
 
-      <MobileNav signOutAction={handleSignOut} area={membership.area} isAdministrativo={isAdministrativo} academyHref={academyHref} showCommissions={showCommissions} showSheets={showSheets} showRegistrations={showRegistrations} />
+      <MobileNav rhOnly={rhOnly} signOutAction={handleSignOut} area={membership.area} isAdministrativo={isAdministrativo} academyHref={academyHref} showCommissions={showCommissions} showSheets={showSheets} showRegistrations={showRegistrations} />
       <InstallPwaPrompt />
       <PresenceHeartbeat />
       <PushNotificationsPrompt />
@@ -245,7 +249,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           quem vende (área Vendas). Dono e a retaguarda (Administrativo,
           Financeiro, Pós-contemplação) não aparecem no ranking. */}
       {membership.role !== "OWNER" && membership.area === "VENDAS" && <CnpjPrompt />}
-      <ProductivityTipsHost />
+      {!rhOnly && <ProductivityTipsHost />}
       {membership.academyOnboardingStatus === "CRM_UNLOCKED" && !membership.academyShortcutHintSeenAt && (
         <AcademyShortcutHint />
       )}

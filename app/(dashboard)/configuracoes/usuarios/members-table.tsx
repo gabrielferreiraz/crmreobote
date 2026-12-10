@@ -561,6 +561,7 @@ export function MembersTable({
               <FilterOption label="Administrativo" selected={filters.area === "ADMINISTRATIVO"} onClick={() => updateFilter("area", "ADMINISTRATIVO")} />
               <FilterOption label="Financeiro" selected={filters.area === "FINANCEIRO"} onClick={() => updateFilter("area", "FINANCEIRO")} />
               <FilterOption label="Pós-contemplação" selected={filters.area === "POS_CONTEMPLACAO"} onClick={() => updateFilter("area", "POS_CONTEMPLACAO")} />
+              <FilterOption label="Recursos Humanos" selected={filters.area === "RECURSOS_HUMANOS"} onClick={() => updateFilter("area", "RECURSOS_HUMANOS")} />
             </FilterHeader>
             <FilterHeader label="Processos" filterKey="processes" active={filters.processes !== "ALL"} openFilter={openFilter} onToggle={setOpenFilter}>
               <FilterOption label="Todos" selected={filters.processes === "ALL"} onClick={() => updateFilter("processes", "ALL")} />
@@ -693,7 +694,7 @@ export function MembersTable({
                   <span className="text-xs text-neutral-400 dark:text-neutral-500">—</span>
                 ) : isOwner ? (
                   <div
-                    title="Área de atuação — Administrativo cadastra a cota; Financeiro cuida de parcelas e comissões; Pós-contemplação cuida dos processos. Quem não é de Vendas deixa de usar o CRM de vendas."
+                    title="Área de atuação — Administrativo cadastra a cota; Financeiro cuida de parcelas e comissões; Pós-contemplação cuida dos processos; Recursos Humanos controla celulares e tablets. Quem não é de Vendas deixa de usar o CRM de vendas."
                   >
                     <Select
                       value={m.area}

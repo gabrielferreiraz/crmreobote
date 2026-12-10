@@ -171,6 +171,8 @@ model Organization {
   commissionBonusRules      CommissionBonusRule[]
   commissionBonusTiers      CommissionBonusTier[]
   commissionBonusAwards     CommissionBonusAward[]
+  phoneDevices PhoneDevice[]
+  memberCredentials MemberCredential[]
 }
 
 // ─── Usuários ────────────────────────────────────────────────────────
@@ -1199,6 +1201,12 @@ model OrganizationUser {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   team         Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  // Celulares e tablets sob responsabilidade deste membro do RH.
+  phoneDevices PhoneDevice[] @relation("PhoneDeviceRh")
+  // Celulares e tablets que estão com este membro agora.
+  heldPhoneDevices PhoneDevice[] @relation("PhoneDeviceHolder")
+  // Contas e senhas (cifradas) deste membro — Gmail, Outlook etc.
+  credentials MemberCredential[]
 
   @@unique([organizationId, userId])
   @@index([teamId])
@@ -1221,6 +1229,7 @@ enum UserArea {
   ADMINISTRATIVO
   FINANCEIRO
   POS_CONTEMPLACAO
+  RECURSOS_HUMANOS
 }
 
 enum AcademyOnboardingStatus {
@@ -4599,4 +4608,102 @@ model DealRegistrationDocument {
   registration DealRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
 
   @@index([registrationId])
+}
+
+// ─── Controle de celulares e tablets (RH) ────────────────────────────
+
+enum PhoneDeviceType {
+  CELULAR
+  TABLET
+}
+
+enum PhoneDeviceStatus {
+  DISPONIVEL
+  EM_USO
+  MANUTENCAO
+  PERDIDO
+}
+
+// Resultado da conferência física do aparelho (null = ainda não conferido).
+enum PhoneDeviceCheck {
+  OK
+  NAO_ACHOU
+}
+
+enum PhoneDeviceCondition {
+  NOVO
+  BOM
+  REGULAR
+  RUIM
+}
+
+model PhoneDevice {
+  id             String               @id @default(cuid())
+  organizationId String
+  // Membro do RH responsável (OrganizationUser.id). Se o membro for removido,
+  // o aparelho continua cadastrado, só sem responsável.
+  rhMemberId     String?
+  type           PhoneDeviceType
+  model          String
+  brand          String?
+  serial         String?
+  imei1          String?
+  imei2          String?
+  storage        String?
+  // Linhas (chips) da empresa que acompanham o aparelho.
+  line1          String?
+  line2          String?
+  status         PhoneDeviceStatus    @default(DISPONIVEL)
+  condition      PhoneDeviceCondition @default(BOM)
+  inventoryCheck PhoneDeviceCheck?
+  // Quem está com o aparelho agora (OrganizationUser.id). Nome nunca é copiado:
+  // vem da relação. holderName só para quem não é membro (ex.: quem já saiu).
+  holderMemberId String?
+  holderName     String?
+  deliveredAt    DateTime?
+  accessories    String?
+  // Venda parcelada do tablet ao consultor.
+  installmentCount     Int?
+  installmentValue     Decimal? @db.Decimal(12, 2)
+  installmentsPaid     Int?
+  deductFromCommission Boolean  @default(false)
+  paymentNotes         String?
+  // Texto livre da planilha (ex.: "perdeu o celular", "não está na caixa").
+  context        String?
+  notes          String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rhMember     OrganizationUser? @relation("PhoneDeviceRh", fields: [rhMemberId], references: [id], onDelete: SetNull)
+  holder       OrganizationUser? @relation("PhoneDeviceHolder", fields: [holderMemberId], references: [id], onDelete: SetNull)
+
+  // Um IMEI não pode existir duas vezes na organização (nulos são livres).
+  @@unique([organizationId, imei1])
+  @@unique([organizationId, imei2])
+  @@index([organizationId, status])
+  @@index([rhMemberId])
+  @@index([holderMemberId])
+}
+
+// Conta de um membro em outro sistema (Gmail, Outlook, Agendor...). A senha é
+// SEMPRE cifrada (AES-256-GCM, ver lib/security/credential-crypto.ts) — nunca
+// hash (o RH precisa ler) e nunca texto puro. A senha do login do CRM não entra
+// aqui: ela continua só em User.password (bcrypt).
+model MemberCredential {
+  id             String   @id @default(cuid())
+  organizationId String
+  memberId       String
+  system         String
+  username       String
+  passwordEnc    String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  member       OrganizationUser @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, system])
+  @@index([organizationId])
 }
