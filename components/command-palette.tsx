@@ -64,7 +64,7 @@ const CommandPaletteContext = createContext<(() => void) | null>(null);
  * isso de vez — só existe um modal, uma busca, um listener de teclado, não
  * importa quantos botões (trigger) apareçam na tela ao mesmo tempo.
  */
-export function CommandPaletteProvider({ children, disabled = false }: { children: React.ReactNode; disabled?: boolean }) {
+export function CommandPaletteProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -86,14 +86,14 @@ export function CommandPaletteProvider({ children, disabled = false }: { childre
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (!disabled && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openPalette();
       }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [openPalette, disabled]);
+  }, [openPalette]);
 
   useEffect(() => {
     if (open) {

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Users, Kanban, MessageCircle, CalendarDays, ClipboardList, BarChart3, Wallet, Table2, FileSpreadsheet, ClipboardCheck, Smartphone } from "lucide-react";
+import { Home, Users, Kanban, MessageCircle, CalendarDays, ClipboardList, BarChart3, Wallet, Table2, FileSpreadsheet, ClipboardCheck } from "lucide-react";
 import { LoadingDots } from "@/components/loading-dots";
 import { Lista50Button } from "./lista-50-button";
 
@@ -24,12 +24,6 @@ const NAV_ITEMS: { href: string; label: string; icon: typeof Home; alsoActiveOn?
   { href: "/planilhas", label: "Planilhas", icon: FileSpreadsheet, sheetsOnly: true },
   // Só aparece pra quem tem o que ver (ver showCommissions em layout.tsx).
   { href: "/comissoes", label: "Comissões", icon: Wallet, commissionsOnly: true },
-];
-
-const RH_NAV_ITEMS: typeof NAV_ITEMS = [
-  { href: "/", label: "Início", icon: Home },
-  { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
-  { href: "/celulares", label: "Celulares e Tablets", icon: Smartphone },
 ];
 
 /**
@@ -66,9 +60,7 @@ export function TopNavLinks({
   showSheets = false,
   showRegistrations = false,
   showLista50 = false,
-  rhOnly = false,
 }: {
-  rhOnly?: boolean;
   area?: string;
   isAdministrativo: boolean;
   showCommissions?: boolean;
@@ -78,12 +70,12 @@ export function TopNavLinks({
   showLista50?: boolean;
 }) {
   const pathname = usePathname();
-  const items: (typeof NAV_ITEMS)[number][] = (rhOnly ? RH_NAV_ITEMS : NAV_ITEMS).filter(
+  const items: (typeof NAV_ITEMS)[number][] = NAV_ITEMS.filter(
     (item) => !item.notFor?.includes(area) && !(isAdministrativo && item.salesOnly) && !(item.commissionsOnly && !showCommissions) && !(item.sheetsOnly && !showSheets),
   );
   // Cadastros (fila de cotas): para o Administrativo é a página principal do dia, então fica logo depois de
   // "Início", ao lado de "Clientes". O Dono também a vê, mais para o fim (o menu dele já é longo).
-  if (showRegistrations && !rhOnly) {
+  if (showRegistrations) {
     const registrations = { href: "/cadastros", label: "Cadastros", icon: ClipboardCheck };
     if (area === "ADMINISTRATIVO") {
       items.splice(1, 0, registrations);

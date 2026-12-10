@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { isRhAllowedPath } from "@/lib/areas";
+import { usePathname } from "next/navigation";
 
 /**
  * Telas que já implementam a própria rolagem interna completa, de ponta a
@@ -52,14 +50,8 @@ const FULL_WIDTH_ROUTES = ["/pipeline", "/clientes", "/tabelas", "/agenda", "/li
 // com moldura mais justa no topo.
 const isSheetEditor = (pathname: string) => /^\/planilhas\/[^/]+$/.test(pathname);
 
-export function AppMain({ children, rhOnly = false }: { children: React.ReactNode; rhOnly?: boolean }) {
+export function AppMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  // RH: tela fora da lista volta para o Início (vale para endereço digitado e para links internos).
-  const blocked = rhOnly && !isRhAllowedPath(pathname);
-  useEffect(() => {
-    if (blocked) router.replace("/");
-  }, [blocked, router]);
   const sheetEditor = isSheetEditor(pathname);
   const isLista50 = pathname === "/lista-50";
   const isAppShell = APP_SHELL_ROUTES.some((route) => pathname === route) || sheetEditor;
@@ -98,7 +90,7 @@ export function AppMain({ children, rhOnly = false }: { children: React.ReactNod
           isFullWidth ? "" : "max-w-[1500px]"
         }`}
       >
-        {blocked ? null : children}
+        {children}
       </div>
     </main>
   );

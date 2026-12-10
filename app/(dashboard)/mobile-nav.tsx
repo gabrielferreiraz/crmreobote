@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Kanban, MessageCircle, CalendarDays, Menu, X, Plus, Users, BarChart3, Settings, LogOut, ChevronRight, Moon, Calculator, ClipboardList, MessageSquare, GraduationCap, Wallet, Table2, FileSpreadsheet, ClipboardCheck, Smartphone } from "lucide-react";
+import { Home, Kanban, MessageCircle, CalendarDays, Menu, X, Plus, Users, BarChart3, Settings, LogOut, ChevronRight, Moon, Calculator, ClipboardList, MessageSquare, GraduationCap, Wallet, Table2, FileSpreadsheet, ClipboardCheck } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { usePushSubscription } from "@/lib/use-push-subscription";
 import { LoadingDots } from "@/components/loading-dots";
@@ -73,13 +73,6 @@ const OVERFLOW_ITEMS_ADMINISTRATIVO: NavItem[] = [
   { href: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 
-const PRIMARY_ITEMS_RH: NavItem[] = [
-  { href: "/", label: "Início", icon: Home, exact: true },
-  { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
-  { href: "/celulares", label: "Aparelhos", icon: Smartphone },
-];
-const OVERFLOW_ITEMS_RH: NavItem[] = [{ href: "/configuracoes", label: "Configurações", icon: Settings }];
-
 /**
  * Navegação inferior só do mobile (lg:hidden) — drag-and-drop e menus de
  * hover não funcionam bem no toque, então aqui é tudo tap-first: abas fixas
@@ -121,9 +114,7 @@ export function MobileNav({
   showCommissions = false,
   showSheets = false,
   showRegistrations = false,
-  rhOnly = false,
 }: {
-  rhOnly?: boolean;
   signOutAction: () => Promise<void>;
   area?: string;
   isAdministrativo: boolean;
@@ -143,18 +134,14 @@ export function MobileNav({
   const [sheetOpen, setSheetOpen] = useState(false);
   const financeiro = area === "FINANCEIRO";
   const cadastrador = area === "ADMINISTRATIVO";
-  const primaryItems = rhOnly
-    ? PRIMARY_ITEMS_RH
-    : financeiro
+  const primaryItems = financeiro
     ? PRIMARY_ITEMS_FINANCEIRO
     : cadastrador
       ? PRIMARY_ITEMS_ADMINISTRATIVO_CADASTROS
       : isAdministrativo
         ? PRIMARY_ITEMS_ADMINISTRATIVO
         : PRIMARY_ITEMS_VENDAS;
-  const baseOverflowItems = rhOnly
-    ? OVERFLOW_ITEMS_RH
-    : financeiro
+  const baseOverflowItems = financeiro
     ? OVERFLOW_ITEMS_FINANCEIRO
     : cadastrador
       ? OVERFLOW_ITEMS_ADMINISTRATIVO_CADASTROS

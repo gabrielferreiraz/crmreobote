@@ -3,14 +3,11 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveAvatarUrl } from "@/lib/r2";
 import { runWithTenant } from "@/lib/tenant-context";
-import { getCurrentMembership } from "@/lib/current-membership";
 import { MembersTable } from "./members-table";
 
 export default async function UsuariosSettingsPage() {
   const session = await auth();
-  // RH também consulta a lista (somente leitura: criar/editar continua só do Dono, ver /api/org/members).
-  const membership = await getCurrentMembership();
-  if (!session?.user.role || (!["OWNER", "MANAGER"].includes(session.user.role) && membership?.area !== "RECURSOS_HUMANOS")) {
+  if (!session?.user.role || !["OWNER", "MANAGER"].includes(session.user.role)) {
     redirect("/configuracoes");
   }
 
