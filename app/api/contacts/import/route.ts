@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma, prismaRaw } from "@/lib/prisma";
 import { requireSession } from "@/lib/require-session";
 import { parseSpreadsheet, spreadsheetParseFailure } from "@/lib/parse-spreadsheet";
 import { runWithTenant, setTenantOnTx } from "@/lib/tenant-context";
 import { linkOrphanThreadsForOrganization } from "@/lib/whatsapp/threads";
 import { rateLimitOrResponse, getClientIp } from "@/lib/rate-limit";
-import { parseValueMappings, resolveImportPlan, type ContactImportField, type ValueMappings } from "@/lib/contacts/import-resolve";
+import { parseValueMappings, resolveImportPlan, type ImportColumnField, type ValueMappings } from "@/lib/contacts/import-resolve";
 import { loadContactImportContext } from "@/lib/contacts/import-context";
 import { getDealScope } from "@/lib/team-scope";
 import { sanitizeCell } from "@/lib/csv-sanitize";
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
   if (file.size > MAX_CONTACT_IMPORT_FILE_SIZE_BYTES) {
     return NextResponse.json({ error: "Arquivo maior que 5MB" }, { status: 400 });
   }
-  let columnOverrides: Partial<Record<ContactImportField, number>> | undefined;
+  let columnOverrides: Partial<Record<ImportColumnField, number>> | undefined;
   if (typeof columnOverridesRaw === "string" && columnOverridesRaw) {
     try {
       columnOverrides = JSON.parse(columnOverridesRaw);
@@ -179,6 +180,13 @@ export async function POST(req: Request) {
             phoneNormalized: c.phoneNormalized,
             whatsappNormalized: c.whatsappNormalized,
             importBatchId: batch.id,
+            ...(c.customFieldValues
+              ? {
+                  customFieldValues: Object.fromEntries(
+                    Object.entries(c.customFieldValues).map(([k, v]) => [k, typeof v === "string" ? sanitizeCell(v) : v]),
+                  ),
+                }
+              : {}),
           })),
           skipDuplicates: true,
         });
@@ -227,7 +235,9 @@ export async function POST(req: Request) {
     //    importação que de fato criou tudo, e provavelmente importaria de
     //    novo (duplicando trabalho de conferência). Reporta e segue.
     let updateFailed: string | null = null;
-    const contactUpdates = plan.writes!.contactUpdates.filter((u) => Object.keys(u.data).length > 0 || u.tagsToAdd.length > 0);
+    const contactUpdates = plan.writes!.contactUpdates.filter(
+      (u) => Object.keys(u.data).length > 0 || u.tagsToAdd.length > 0 || !!u.customFieldValues,
+    );
     if (contactUpdates.length > 0) {
       // Mesmo escopo por papel que PUT /api/contacts/[id] já aplica no botão
       // "Atualizar contato" da prévia (consultor não edita lead de outro
@@ -258,7 +268,10 @@ export async function POST(req: Request) {
       };
       const eligibleUpdates = contactUpdates.filter((u) => isEligible(u.id));
 
-      const byPayload = new Map<string, { data: Record<string, string | boolean>; tagsToAdd: string[]; ids: string[] }>();
+      const byPayload = new Map<
+        string,
+        { data: Record<string, string | boolean>; tagsToAdd: string[]; customFieldValues: Record<string, unknown> | null; ids: string[] }
+      >();
       for (const u of eligibleUpdates) {
         // sanitizeCell nos campos de texto livre — mesma proteção do INSERT
         // acima: célula "=HYPERLINK(...)" da planilha não pode virar fórmula
@@ -269,13 +282,21 @@ export async function POST(req: Request) {
         // Cargo vindo da planilha encerra o "contato incompleto" criado pela Central.
         if (typeof data.jobTitle === "string" && data.jobTitle.trim()) data.needsEnrichment = false;
         const tagsToAdd = u.tagsToAdd.map(sanitizeCell);
+        // Já é o objeto MERGED (existente ∪ mudanças), em ordem estável (ver
+        // buildCustomFieldChanges em lib/contacts/import-resolve.ts) — por
+        // isso dois contatos só colapsam no mesmo grupo quando o estado FINAL
+        // dos campos personalizados é idêntico, não só a mudança.
+        const customFieldValues = u.customFieldValues
+          ? Object.fromEntries(Object.entries(u.customFieldValues).map(([k, v]) => [k, typeof v === "string" ? sanitizeCell(v) : v]))
+          : null;
         // Ordem das chaves é estável (divergentFields sempre segue a ordem de
-        // DIVERGENT_FIELD_LABELS, tagsToAdd sempre a ordem da planilha), então
-        // o JSON serve de chave de grupo.
-        const key = JSON.stringify({ data, tagsToAdd });
+        // DIVERGENT_FIELD_LABELS, tagsToAdd sempre a ordem da planilha,
+        // customFieldValues a ordem de customFieldDefs), então o JSON serve
+        // de chave de grupo.
+        const key = JSON.stringify({ data, tagsToAdd, customFieldValues });
         const group = byPayload.get(key);
         if (group) group.ids.push(u.id);
-        else byPayload.set(key, { data, tagsToAdd, ids: [u.id] });
+        else byPayload.set(key, { data, tagsToAdd, customFieldValues, ids: [u.id] });
       }
 
       try {
@@ -288,8 +309,13 @@ export async function POST(req: Request) {
               // isEligible acima) já decidiu QUAIS ids chegam até aqui.
               where: { organizationId, id: { in: group.ids.slice(start, start + CONTACT_IMPORT_WRITE_CHUNK_SIZE) } },
               // tags nunca é substituída — só cresce (push), nunca some uma
-              // tag que o contato já tinha.
-              data: { ...group.data, ...(group.tagsToAdd.length > 0 ? { tags: { push: group.tagsToAdd } } : {}) },
+              // tag que o contato já tinha. customFieldValues já vem MERGED
+              // (ver acima) — aqui é substituição total de propósito.
+              data: {
+                ...group.data,
+                ...(group.tagsToAdd.length > 0 ? { tags: { push: group.tagsToAdd } } : {}),
+                ...(group.customFieldValues ? { customFieldValues: group.customFieldValues as Prisma.InputJsonValue } : {}),
+              },
             });
             updatedExisting += updated.count;
           }
@@ -340,6 +366,7 @@ export async function POST(req: Request) {
       duplicateContacts: plan.summary.duplicateContacts,
       ownerFallbacks: plan.summary.ownerFallbacks,
       addressWarnings: plan.summary.addressWarnings,
+      customFieldWarnings: plan.summary.customFieldWarnings,
       importBatchId,
       // Linhas com problema, pra quem quiser conferir o que exatamente não
       // bateu — cap de 200 pra não estourar o payload numa importação de

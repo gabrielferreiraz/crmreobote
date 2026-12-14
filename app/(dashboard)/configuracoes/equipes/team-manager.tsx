@@ -46,6 +46,8 @@ type Team = {
   members: {
     id: string;
     userId: string;
+    /** false = usuário inativo — aparece só na aba "Inativos" da equipe. */
+    active: boolean;
     user: { id: string; name: string; email: string; photoUrl: string | null };
   }[];
 };
@@ -53,11 +55,14 @@ type Team = {
 export function TeamManager({
   initialTeams,
   members,
+  inactiveMembers,
   isOwner,
   showAggregate,
 }: {
   initialTeams: Team[];
   members: MemberInfo[];
+  /** Usuários desativados — podem ser colocados numa equipe pela aba "Inativos" (não contam em nada). */
+  inactiveMembers: MemberInfo[];
   isOwner: boolean;
   /** Dono/Gerente — pedido explícito: "ver o total de todas as equipes juntas, uma visão diferente". Supervisor não vê (só a própria equipe faz sentido pra ele). */
   showAggregate: boolean;
@@ -198,6 +203,7 @@ export function TeamManager({
               key={team.id}
               team={team}
               members={members}
+              inactiveMembers={inactiveMembers}
               supervisors={supervisors}
               managers={managers}
               isOwner={isOwner}
@@ -252,6 +258,7 @@ export function TeamManager({
 function TeamCard({
   team,
   members,
+  inactiveMembers,
   supervisors,
   managers,
   isOwner,
@@ -266,6 +273,7 @@ function TeamCard({
 }: {
   team: Team;
   members: MemberInfo[];
+  inactiveMembers: MemberInfo[];
   supervisors: MemberInfo[];
   managers: MemberInfo[];
   isOwner: boolean;
@@ -282,7 +290,13 @@ function TeamCard({
   const [addMemberId, setAddMemberId] = useState("");
   const [goalUserId, setGoalUserId] = useState<string | null>(null);
 
-  const availableToAdd = members.filter((m) => m.teamId !== team.id);
+  const [tab, setTab] = useState<"active" | "inactive">("active");
+
+  const activeMembers = team.members.filter((m) => m.active);
+  const inactiveInTeam = team.members.filter((m) => !m.active);
+  const showingInactive = tab === "inactive";
+  const shownMembers = showingInactive ? inactiveInTeam : activeMembers;
+  const availableToAdd = (showingInactive ? inactiveMembers : members).filter((m) => m.teamId !== team.id);
 
   return (
     <div className="card space-y-4 p-4">
@@ -297,7 +311,7 @@ function TeamCard({
           className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-neutral-900 outline-none transition-colors hover:bg-neutral-50 focus:bg-neutral-50 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800/60 dark:focus:bg-neutral-800/60"
         />
         <Badge tone="neutral" size="sm" className="shrink-0">
-          {team.members.length} {team.members.length === 1 ? "membro" : "membros"}
+          {activeMembers.length} {activeMembers.length === 1 ? "membro" : "membros"}
         </Badge>
         {isOwner && (
           <button
@@ -352,11 +366,39 @@ function TeamCard({
 
       <div className="space-y-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-800">
         <p className="text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500">Membros</p>
-        {team.members.length === 0 && (
-          <p className="text-xs text-neutral-400 dark:text-neutral-500">Nenhum membro nesta equipe ainda.</p>
+        <div className="flex gap-1 rounded-lg bg-neutral-100 p-0.5 dark:bg-neutral-800/70" role="tablist">
+          {(
+            [
+              { key: "active", label: "Ativos", count: activeMembers.length },
+              { key: "inactive", label: "Inativos", count: inactiveInTeam.length },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => {
+                setTab(t.key);
+                setAddMemberId("");
+              }}
+              className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                tab === t.key
+                  ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-700 dark:text-neutral-50"
+                  : "text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-200"
+              }`}
+            >
+              {t.label} <span className="tabular-nums opacity-70">({t.count})</span>
+            </button>
+          ))}
+        </div>
+        {shownMembers.length === 0 && (
+          <p className="text-xs text-neutral-400 dark:text-neutral-500">
+            {showingInactive ? "Nenhum usuário inativo nesta equipe." : "Nenhum membro nesta equipe ainda."}
+          </p>
         )}
         <div className="space-y-0.5">
-          {team.members.map((m) => (
+          {shownMembers.map((m) => (
             <div
               key={m.id}
               // flex-wrap (não nowrap): em tela estreita, avatar+nome
@@ -366,7 +408,18 @@ function TeamCard({
               className="group flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1.5 py-1.5 text-sm transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50 sm:py-1"
             >
               <Avatar name={m.user.name} src={m.user.photoUrl} size="xs" />
-              <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-200">{m.user.name}</span>
+              <span
+                className={`min-w-0 flex-1 truncate ${
+                  m.active ? "text-neutral-800 dark:text-neutral-200" : "text-neutral-500 dark:text-neutral-400"
+                }`}
+              >
+                {m.user.name}
+              </span>
+              {!m.active && (
+                <Badge tone="neutral" size="sm">
+                  Inativo
+                </Badge>
+              )}
               {m.user.id === team.leaderId && (
                 <Badge tone="accent" size="sm">
                   Líder
@@ -388,6 +441,7 @@ function TeamCard({
                 // salvar mesmo (o servidor já barra), e deixar clicável só
                 // confundia — parecia "sem meta ainda" quando na verdade é
                 // "você não tem acesso a isso".
+                if (!m.active) return null;
                 if (funnelsLoaded && !funnelByUserId.has(m.user.id)) return null;
 
                 const memberGoal = funnelByUserId.get(m.user.id)?.goal;
@@ -430,7 +484,7 @@ function TeamCard({
               onChange={setAddMemberId}
               className="w-full py-1.5 text-xs"
               options={[
-                { value: "", label: "Adicionar membro..." },
+                { value: "", label: showingInactive ? "Adicionar usuário inativo..." : "Adicionar membro..." },
                 ...availableToAdd.map((m) => ({
                   value: m.id,
                   label: `${m.name}${m.teamId ? " (troca de equipe)" : ""}`,
@@ -453,7 +507,7 @@ function TeamCard({
 
       {goalUserId &&
         (() => {
-          const goalMember = team.members.find((m) => m.user.id === goalUserId);
+          const goalMember = activeMembers.find((m) => m.user.id === goalUserId);
           if (!goalMember) return null;
           return (
             <GoalDialog

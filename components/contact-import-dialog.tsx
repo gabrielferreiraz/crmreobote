@@ -14,10 +14,11 @@ import { MAPPING_NONE, MAPPING_SKIP } from "@/lib/contacts/import-mapping";
 // `import type` some na compilação e nada dele vai pro navegador.
 import type {
   ColumnDetection,
-  ContactImportField,
+  CustomFieldChange,
   DecisionField,
   DivergentField,
   ExistingContactMatch,
+  ImportColumnField,
   ImportPlanSummary,
   PendingValue,
   ResolvedRow,
@@ -56,7 +57,7 @@ type ImportResult = ImportPlanSummary & {
 };
 
 type Step = "pick" | "columns" | "review" | "done";
-type Overrides = Partial<Record<ContactImportField, number>>;
+type Overrides = Partial<Record<ImportColumnField, number>>;
 type LeadActionResult = { kind: "claimed" | "requested" | "already-target" } | { kind: "error"; message: string };
 
 /** Quantos pedidos de "Atribuir/Pedir" em massa rodam ao mesmo tempo — 300
@@ -186,10 +187,10 @@ export function ContactImportDialog({
     const o = overrides[col.field];
     return o !== undefined ? o : col.index;
   }
-  function fieldForColumn(columnIndex: number): ContactImportField | "" {
+  function fieldForColumn(columnIndex: number): ImportColumnField | "" {
     return preview?.columns.find((c) => fieldIndex(c) === columnIndex)?.field ?? "";
   }
-  function setColumnField(columnIndex: number, field: ContactImportField | "") {
+  function setColumnField(columnIndex: number, field: ImportColumnField | "") {
     if (!preview) return;
     const next: Overrides = { ...overrides };
     // Quem estava nesta coluna sai dela.
@@ -267,9 +268,18 @@ export function ContactImportDialog({
 
   // Reaproveita o PUT de edição de sempre (mesma validação e permissão),
   // mandando só os campos que divergem — o que não vai no corpo não é tocado.
-  async function updateDivergent(contactId: string, fields: { field: DivergentField; newValue: string }[]) {
+  // Campo personalizado vai como PATCH (customFieldValuesPatch, já suportado
+  // pelo PUT) com o valor BRUTO (rawValue), nunca o texto exibido na tela.
+  async function updateDivergent(
+    contactId: string,
+    fields: { field: DivergentField; newValue: string }[],
+    customFieldChanges: CustomFieldChange[] = [],
+  ) {
     setUpdateBusy((prev) => ({ ...prev, [contactId]: true }));
-    const body = Object.fromEntries(fields.map((f) => [f.field, f.newValue]));
+    const body: Record<string, unknown> = Object.fromEntries(fields.map((f) => [f.field, f.newValue]));
+    if (customFieldChanges.length > 0) {
+      body.customFieldValuesPatch = Object.fromEntries(customFieldChanges.map((c) => [c.id, c.rawValue]));
+    }
     const res = await requestJson(`/api/contacts/${contactId}`, { method: "PUT", json: body }, { silent: true });
     setUpdateBusy((prev) => {
       const next = { ...prev };
@@ -365,7 +375,10 @@ export function ContactImportDialog({
     const nameMapped = preview.columns.some((c) => c.field === "name" && fieldIndex(c) >= 0);
     const fieldOptions = [
       { value: "", label: "Ignorar" },
-      ...preview.columns.map((c) => ({ value: c.field, label: c.required ? `${c.label} *` : c.label })),
+      ...preview.columns.map((c) => ({
+        value: c.field,
+        label: c.required ? `${c.label} *` : c.field.startsWith("custom:") ? `${c.label} (personalizado)` : c.label,
+      })),
     ];
 
     return (
@@ -393,7 +406,7 @@ export function ContactImportDialog({
                 </div>
                 <Select
                   value={field}
-                  onChange={(v) => setColumnField(index, v as ContactImportField | "")}
+                  onChange={(v) => setColumnField(index, v as ImportColumnField | "")}
                   options={fieldOptions}
                   className="w-full py-1.5 text-sm"
                 />
@@ -449,6 +462,13 @@ export function ContactImportDialog({
       return answer && answer !== MAPPING_SKIP ? sum + p.rows : sum;
     }, 0);
     const toCreate = s.toCreate + rescuedByJobTitle;
+    // Linhas que batem com um contato já existente, mas trazem dado novo
+    // (cargo/origem/empresa/e-mail/endereço OU tag nova) — IMPORTANTE: não
+    // depende de "contato novo" nenhum pra valer a pena clicar em importar
+    // (bug relatado: planilha só com atualização de tags, toCreate = 0, o
+    // botão "Nada para importar" ficava desabilitado e travava a atualização
+    // inteira, mesmo com 225 contatos prontos pra receber tag nova).
+    const hasUpdates = s.contactsToUpdate > 0;
     const unanswered = preview.pendingValues.filter((p) => p.blocking && answerFor(p) === undefined);
     const responsavelColumnMapped = preview.columns.some((c) => c.field === "responsavel" && fieldIndex(c) >= 0);
 
@@ -599,7 +619,7 @@ export function ContactImportDialog({
                       onAction={() => leadAction(r.existingContact.id, targetFor(r))}
                       updateBusy={!!updateBusy[r.existingContact.id]}
                       updateResult={updateResult[r.existingContact.id]}
-                      onUpdate={() => updateDivergent(r.existingContact.id, r.existingContact.divergentFields)}
+                      onUpdate={() => updateDivergent(r.existingContact.id, r.existingContact.divergentFields, r.existingContact.customFieldChanges)}
                     />
                 ))}
               </table>
@@ -622,15 +642,24 @@ export function ContactImportDialog({
             <button type="button" onClick={() => setStep("columns")} disabled={busy !== null} className="btn-secondary">
               Voltar
             </button>
-            <button type="button" disabled={toCreate === 0 || unanswered.length > 0 || busy !== null} onClick={confirmImport} className="btn-primary">
+            <button
+              type="button"
+              disabled={(toCreate === 0 && !hasUpdates) || unanswered.length > 0 || busy !== null}
+              onClick={confirmImport}
+              className="btn-primary"
+            >
               {busy === "importing" && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />}
               {busy === "importing"
                 ? "Importando…"
                 : unanswered.length > 0
                   ? `Falta responder ${unanswered.length}`
-                  : toCreate === 0
+                  : toCreate === 0 && !hasUpdates
                     ? "Nada para importar"
-                    : `Importar ${plural(toCreate, "contato", "contatos")}`}
+                    : toCreate === 0
+                      ? `Atualizar ${plural(s.contactsToUpdate, "contato", "contatos")}`
+                      : hasUpdates
+                        ? `Importar ${toCreate} e atualizar ${s.contactsToUpdate}`
+                        : `Importar ${plural(toCreate, "contato", "contatos")}`}
             </button>
           </div>
         </div>
@@ -810,6 +839,7 @@ function summaryItems(
     { count: s.skippedNoName, text: "sem nome — ignoradas" },
     ...(final ? [{ count: s.ownerFallbacks, text: "ficaram sem responsável (nome não encontrado)", warn: true }] : []),
     { count: s.addressWarnings, text: "com UF ou CEP não reconhecido — entram sem esse dado", warn: true },
+    { count: s.customFieldWarnings, text: "com campo personalizado inválido — entram sem esse dado", warn: true },
   ].filter((i) => i.count > 0);
 }
 
@@ -851,6 +881,11 @@ function DuplicateTableRow({
   onUpdate: () => void;
 }) {
   const c = row.existingContact;
+  // Campo divergente (cargo/origem/empresa/e-mail/endereço) e campo
+  // personalizado divergente têm o mesmo formato de exibição
+  // ({label, oldValue, newValue}) — juntos formam uma lista só de "o que vai
+  // mudar", e o botão "Atualizar contato" cobre os dois.
+  const hasFieldUpdate = c.divergentFields.length > 0 || c.customFieldChanges.length > 0;
   // Sem dono ou dono que saiu da empresa = assume na hora; dono ativo = vira
   // pedido pra ele aprovar. É só o rótulo — quem decide é o servidor.
   const canClaim = !c.responsavelId || !c.responsavelActive;
@@ -882,7 +917,7 @@ function DuplicateTableRow({
 
   return (
     <tbody className="border-t border-neutral-100 dark:border-neutral-800/70">
-      <tr className={c.divergentFields.length > 0 ? "[&>td]:pb-0.5" : ""}>
+      <tr className={hasFieldUpdate || c.tagsToAdd.length > 0 ? "[&>td]:pb-0.5" : ""}>
         <td className="max-w-[14rem] py-1.5 pr-3">
           <p className="truncate text-neutral-900 dark:text-neutral-100">{c.name}</p>
           <p className="text-xs tabular-nums text-neutral-400 dark:text-neutral-500">linha {row.rowNumber}</p>
@@ -894,31 +929,60 @@ function DuplicateTableRow({
         <td className="hidden max-w-[10rem] truncate py-1.5 pr-3 text-neutral-600 sm:table-cell dark:text-neutral-400">{targetName}</td>
         <td className="py-1.5 text-right whitespace-nowrap">{action}</td>
       </tr>
-      {c.divergentFields.length > 0 && (
+      {/* Antes só aparecia com divergentFields — uma linha que só tinha TAG
+          ou campo personalizado novo ficava sem nenhum aviso aqui, embora já
+          entrasse na importação em lote normalmente (ver updatesByContactId
+          em lib/contacts/import-resolve.ts). */}
+      {(hasFieldUpdate || c.tagsToAdd.length > 0) && (
         <tr>
           <td colSpan={4} className="pb-2 text-xs text-neutral-500 dark:text-neutral-400">
-            <span>Na planilha está diferente: </span>
-            {c.divergentFields.map((f, i) => (
-              <span key={f.field}>
-                {i > 0 && " · "}
-                {f.label} <span className="text-neutral-400 line-through dark:text-neutral-500">{f.oldValue || "vazio"}</span>{" "}
-                <span className="text-neutral-800 dark:text-neutral-200">{f.newValue}</span>
-              </span>
-            ))}{" "}
-            {updateResult?.ok ? (
-              <span className="text-emerald-700 dark:text-emerald-400">· atualizado</span>
-            ) : (
+            {hasFieldUpdate && (
               <>
-                {updateResult && !updateResult.ok && <span className="text-red-600 dark:text-red-400">· {updateResult.message} </span>}
-                <button
-                  type="button"
-                  disabled={updateBusy}
-                  onClick={onUpdate}
-                  className="font-medium text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {updateBusy ? "Atualizando…" : "Atualizar contato"}
-                </button>
+                <span>Na planilha está diferente: </span>
+                {c.divergentFields.map((f, i) => (
+                  <span key={f.field}>
+                    {i > 0 && " · "}
+                    {f.label} <span className="text-neutral-400 line-through dark:text-neutral-500">{f.oldValue || "vazio"}</span>{" "}
+                    <span className="text-neutral-800 dark:text-neutral-200">{f.newValue}</span>
+                  </span>
+                ))}
+                {c.customFieldChanges.map((f, i) => (
+                  <span key={f.id}>
+                    {(i > 0 || c.divergentFields.length > 0) && " · "}
+                    {f.label} <span className="text-neutral-400 line-through dark:text-neutral-500">{f.oldValue || "vazio"}</span>{" "}
+                    <span className="text-neutral-800 dark:text-neutral-200">{f.newValue}</span>
+                  </span>
+                ))}{" "}
               </>
+            )}
+            {c.tagsToAdd.length > 0 && (
+              <span>
+                {hasFieldUpdate && <span className="mr-1">·</span>}
+                Tag{c.tagsToAdd.length > 1 ? "s" : ""} nova{c.tagsToAdd.length > 1 ? "s" : ""}:{" "}
+                <span className="text-neutral-800 dark:text-neutral-200">{c.tagsToAdd.join(", ")}</span>
+              </span>
+            )}{" "}
+            {hasFieldUpdate ? (
+              updateResult?.ok ? (
+                <span className="text-emerald-700 dark:text-emerald-400">· atualizado</span>
+              ) : (
+                <>
+                  {updateResult && !updateResult.ok && <span className="text-red-600 dark:text-red-400">· {updateResult.message} </span>}
+                  <button
+                    type="button"
+                    disabled={updateBusy}
+                    onClick={onUpdate}
+                    className="font-medium text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {updateBusy ? "Atualizando…" : "Atualizar contato"}
+                  </button>
+                </>
+              )
+            ) : (
+              // Só tag nova, sem campo divergente: não tem o que editar
+              // agora por linha — ela entra sozinha ao confirmar a
+              // importação (mesmo botão principal lá embaixo).
+              <span className="text-neutral-400 dark:text-neutral-500">· ao confirmar a importação</span>
             )}
           </td>
         </tr>

@@ -57,16 +57,12 @@ export default async function EquipesSettingsPage({
         include: {
           leader: { select: { id: true, name: true } },
           manager: { select: { id: true, name: true } },
-          // `where: { active: true }` — pedido explícito: consultor
-          // desativado para de contar na equipe (some da lista, do "X
-          // membros" e do escopo de quem lidera ela) automaticamente, sem
-          // precisar de nenhuma ação manual. NUNCA mexe em
-          // OrganizationUser.teamId (isso é só um filtro de leitura) — o
-          // vínculo com a equipe continua gravado pra sempre, é só a TELA
-          // que para de contar; histórico (quem já foi dessa equipe, quando
-          // foi desativado — ver AuditLog MEMBER_DEACTIVATED) fica intacto
-          // no banco, só não aparece mais aqui.
-          members: { where: { active: true }, include: { user: { select: { id: true, name: true, email: true, image: true } } } },
+          // Traz TAMBÉM os inativos: a tela separa por `active` em duas abas
+          // (Ativos/Inativos) de cada equipe. Consultor desativado continua
+          // sem contar no "X membros", no funil nem no escopo de quem lidera
+          // — só aparece na aba "Inativos". NUNCA mexe em
+          // OrganizationUser.teamId; o vínculo fica gravado.
+          members: { include: { user: { select: { id: true, name: true, email: true, image: true } } } },
         },
       }),
       prisma.organizationUser.findMany({
@@ -140,6 +136,9 @@ export default async function EquipesSettingsPage({
         <TeamManager
           initialTeams={teams}
           members={members.map((m) => ({ ...m.user, role: m.role, teamId: m.teamId }))}
+          inactiveMembers={allMembers
+            .filter((m) => !m.active)
+            .map((m) => ({ ...m.user, role: m.role, teamId: m.teamId }))}
           isOwner={isOwner}
           showAggregate={role === "OWNER" || role === "MANAGER"}
         />

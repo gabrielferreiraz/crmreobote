@@ -19,7 +19,7 @@ export function ClearReportFilters() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const active = [searchParams.has("pipelineId"), searchParams.has("who"), searchParams.has("tag")].filter(Boolean).length;
+  const active = [searchParams.has("pipelineId"), searchParams.has("who"), searchParams.has("tag"), searchParams.has("situacao")].filter(Boolean).length;
   if (active === 0) return null;
 
   function clear() {
@@ -27,6 +27,7 @@ export function ClearReportFilters() {
     params.delete("pipelineId");
     params.delete("who");
     params.delete("tag");
+    params.delete("situacao");
     const qs = params.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname);
     try {

@@ -70,6 +70,8 @@ export async function getCommercialReportData(params: {
   /** Leitura da organização inteira (área Administrativo, ver lib/reports/scope.ts); sem isto vale o escopo do papel. */
   orgWide?: boolean;
   topic?: string;
+  /** "ativos" | "inativos" | "todos" (?situacao=…). Ausente/desconhecido = comportamento de sempre (ver `situacao` abaixo). */
+  situacaoParam?: string;
 }) {
   const {
     organizationId,
@@ -86,6 +88,7 @@ export async function getCommercialReportData(params: {
     compareToParam,
     orgWide = false,
     topic = "resumo",
+    situacaoParam,
   } = params;
 
   return runWithTenant(organizationId, async () => {
@@ -111,9 +114,10 @@ export async function getCommercialReportData(params: {
   // opções do filtro por equipe/responsável abaixo quanto a base do ranking
   // de equipes. O filtro só ESTREITA o que já era visível, nunca abre acesso
   // a mais gente do que o papel do usuário já permite.
-  const visibleMembers = await prisma.organizationUser.findMany({
-    where: { organizationId, active: true, ...(scope.type === "owners" ? { userId: { in: scope.ownerIds } } : {}) },
+  const allScopedMembers = await prisma.organizationUser.findMany({
+    where: { organizationId, ...(scope.type === "owners" ? { userId: { in: scope.ownerIds } } : {}) },
     select: {
+      active: true,
       userId: true,
       teamId: true,
       team: { select: { id: true, name: true } },
@@ -121,6 +125,21 @@ export async function getCommercialReportData(params: {
       lastActiveAt: true,
     },
   });
+  // Só os ativos — base de tudo que já era "time atual" (pipeline aberto,
+  // WhatsApp, rankings sem o filtro Situação).
+  const activeScopedMembers = allScopedMembers.filter((m) => m.active);
+  // Filtro "Situação" (?situacao=ativos|inativos|todos): deixa puxar equipe/
+  // consultor INCLUINDO quem foi desativado mas continua vinculado à equipe
+  // (o teamId nunca é apagado ao desativar). Sem o parâmetro, nada muda —
+  // `visibleMembers` segue sendo só os ativos, como sempre foi.
+  const situacao =
+    situacaoParam === "ativos" || situacaoParam === "inativos" || situacaoParam === "todos" ? situacaoParam : null;
+  const visibleMembers =
+    situacao === "todos"
+      ? allScopedMembers
+      : situacao === "inativos"
+        ? allScopedMembers.filter((m) => !m.active)
+        : activeScopedMembers;
   // Quem CONTA como time atual pro relatório — negócio ABERTO de quem já
   // saiu da empresa continua no banco com o ownerId de sempre (não é
   // reatribuído sozinho quando alguém é desativado, ver mesmo raciocínio em
@@ -132,7 +151,7 @@ export async function getCommercialReportData(params: {
   // saiu: receita já fechada é real e não deveria sumir do histórico só
   // porque quem vendeu não está mais na empresa (mesma decisão de "Total
   // ganho" de sempre).
-  const activeOwnerIds = visibleMembers.map((m) => m.userId);
+  const activeOwnerIds = activeScopedMembers.map((m) => m.userId);
   const activeOwnerIdSet = new Set(activeOwnerIds);
 
   // Interseção de "quem esta pessoa pode ver" (scope) com "quem ainda está
@@ -157,7 +176,7 @@ export async function getCommercialReportData(params: {
     new Map(visibleMembers.filter((m) => m.teamId && m.team).map((m) => [m.teamId!, m.team!.name])),
     ([id, name]) => ({ id, name }),
   );
-  const memberFilterOptions = visibleMembers.map((m) => ({ id: m.userId, name: m.user.name }));
+  const memberFilterOptions = visibleMembers.map((m) => ({ id: m.userId, name: m.active ? m.user.name : `${m.user.name} (inativo)` }));
 
   // `who` se repete na URL. Equipes e consultores convivem no mesmo painel e
   // são unidos abaixo, sem uma escolha apagar a outra.
@@ -187,6 +206,10 @@ export async function getCommercialReportData(params: {
       if (member.teamId && filterTeamIds.has(member.teamId)) ids.add(member.userId);
     }
     effectiveScope = { type: "owners", ownerIds: Array.from(ids) };
+  } else if (situacao === "ativos" || situacao === "inativos") {
+    // "Só ativos"/"Só inativos" sem escolher equipe/pessoa: restringe a quem
+    // tem essa situação (dentro do que o papel já enxerga).
+    effectiveScope = { type: "owners", ownerIds: visibleMembers.map((m) => m.userId) };
   }
   const whatsappOwnerIds = effectiveScope.type === "owners"
     ? effectiveScope.ownerIds.filter((id) => activeOwnerIdSet.has(id))
@@ -818,7 +841,8 @@ export async function getCommercialReportData(params: {
   //      aplicado em openCount/stageValues/openByOwner lá em cima). Só
   //      ABERTO — o RESULTADO de uma decisão (ganho/perdido) já é histórico,
   //      cai na regra de cima, nunca filtra.
-  const activeMemberIds = new Set(activeOwnerIds);
+  // Com o filtro Situação, os rankings por pessoa mostram a situação escolhida.
+  const activeMemberIds = situacao ? new Set(visibleMembers.map((m) => m.userId)) : new Set(activeOwnerIds);
 
   const wonByOwnerMap = new Map(wonByOwner.map((w) => [w.ownerId, w]));
   // Negócio dividido entre responsáveis (ver lib/deals/split.ts): conta pros

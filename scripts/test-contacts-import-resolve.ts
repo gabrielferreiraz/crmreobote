@@ -9,7 +9,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveImportPlan, type ExistingContactInput, type MemberInput } from "../lib/contacts/import-resolve.ts";
+import { resolveImportPlan, customFieldColumnKey, type ExistingContactInput, type MemberInput } from "../lib/contacts/import-resolve.ts";
+import type { CustomFieldDefinitionLike } from "../lib/custom-fields.ts";
 
 const members: MemberInput[] = [{ userId: "u1", name: "Fulano", email: "fulano@x.com" }];
 
@@ -34,6 +35,7 @@ function existing(overrides: Partial<ExistingContactInput> = {}): ExistingContac
     neighborhood: null,
     city: null,
     state: null,
+    customFieldValues: null,
     ...overrides,
   };
 }
@@ -88,4 +90,63 @@ test("célula vazia nunca apaga o que já está salvo", () => {
   const row = p.rows[0];
   assert.equal(row.existingContact!.divergentFields.length, 0);
   assert.equal(row.existingContact!.tagsToAdd.length, 0);
+});
+
+// ─── Campos personalizados (coluna extra, não limitado a uma só) ──────────
+
+const planoDef: CustomFieldDefinitionLike = { id: "cf1", label: "Plano", type: "TEXT", options: [], required: false };
+const vipDef: CustomFieldDefinitionLike = { id: "cf2", label: "VIP?", type: "BOOLEAN", options: [], required: false };
+const customFieldDefinitions = [planoDef, vipDef];
+
+function planWithCustomFields(csvRow: string, existingContacts: ExistingContactInput[]) {
+  return resolveImportPlan({
+    dataRows: [csvRow.split(";")],
+    rawHeaderRow: ["Nome", "Cargo", "Origem", "WhatsApp", "Tags", "Plano", "VIP?"],
+    existingContacts,
+    members,
+    jobTitleOptions: ["Médico", "Médico MS"],
+    sourceOptions: ["Indicação", "Instagram"],
+    customFieldDefinitions,
+    includeWrites: true,
+  });
+}
+
+test("contato novo: duas colunas de campo personalizado (não limitado a uma) viram customFieldValues", () => {
+  const p = planWithCustomFields("Carlos Lima;Médico;Indicação;+5567988888888;;Ouro;true", []);
+  const row = p.rows[0];
+  assert.equal(row.willImport, true);
+  const created = p.writes!.newContacts.find((c) => c.name === "Carlos Lima");
+  assert.ok(created);
+  assert.deepEqual(created!.customFieldValues, { cf1: "Ouro", cf2: true });
+});
+
+test("contato existente: campo personalizado divergente aparece em customFieldChanges e no merge de contactUpdates", () => {
+  const p = planWithCustomFields(
+    "Ana Souza;Médico;Indicação;+5567999999999;;Ouro;true",
+    [existing({ customFieldValues: { [planoDef.id]: "Prata" } })],
+  );
+  const row = p.rows[0];
+  const changes = row.existingContact!.customFieldChanges;
+  assert.equal(changes.length, 2);
+  const plano = changes.find((c) => c.id === planoDef.id)!;
+  assert.equal(plano.oldValue, "Prata");
+  assert.equal(plano.newValue, "Ouro");
+  assert.equal(plano.rawValue, "Ouro");
+  const update = p.writes!.contactUpdates.find((u) => u.id === "c1");
+  assert.ok(update);
+  // merged = o que já tinha (plano antigo some, pois virou "Ouro") + o novo VIP.
+  assert.deepEqual(update!.customFieldValues, { [planoDef.id]: "Ouro", [vipDef.id]: true });
+});
+
+test("contato existente: campo personalizado IGUAL ao que já estava não entra em customFieldChanges", () => {
+  const p = planWithCustomFields(
+    "Ana Souza;Médico;Indicação;+5567999999999;;Ouro;",
+    [existing({ customFieldValues: { [planoDef.id]: "Ouro" } })],
+  );
+  const row = p.rows[0];
+  assert.equal(row.existingContact!.customFieldChanges.length, 0);
+});
+
+test("customFieldColumnKey gera chave estável por id de definição", () => {
+  assert.equal(customFieldColumnKey("cf1"), "custom:cf1");
 });

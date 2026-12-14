@@ -21,6 +21,7 @@ import { BarRow } from "./bar-row";
 import { DateRangeFilter } from "./date-range-filter";
 import { ComparePeriodFilter } from "./compare-period-filter";
 import { TeamOwnerFilter } from "./team-owner-filter";
+import { SituacaoFilter } from "./situacao-filter";
 import { PipelineFilter } from "./pipeline-filter";
 import { FiltersUrlRestore } from "./filters-url-restore";
 import { TagsFilter } from "./tags-filter";
@@ -72,6 +73,8 @@ export default async function RelatoriosPage({
     range?: ReportSearchParam;
     /** Repetido (?who=team:<id>&who=owner:<id>) — equipes e consultores são unidos no filtro comercial. */
     who?: ReportSearchParam;
+    /** "todos" | "ativos" | "inativos" — inclui/filtra consultores desativados (ver situacao-filter.tsx). */
+    situacao?: ReportSearchParam;
     /** Repetido (?tag=A&tag=B) — o negócio entra se o contato tem QUALQUER uma (ver lib/reports/tags.ts). */
     tag?: ReportSearchParam;
     view?: ReportSearchParam;
@@ -102,6 +105,7 @@ export default async function RelatoriosPage({
   // Processos/Administrativo continuam com um responsável por vez. O filtro
   // comercial, abaixo, recebe a lista completa.
   const whoParam = whoParams[0];
+  const situacaoParam = firstSearchParam(rawParams.situacao);
   const tagParams = normalizeReportTags(rawParams.tag);
   const viewParam = firstSearchParam(rawParams.view);
   const requestedTopic = firstSearchParam(rawParams.topic);
@@ -235,6 +239,7 @@ export default async function RelatoriosPage({
     toParam,
     rangeParam,
     whoParams,
+    situacaoParam,
     tagParams,
     compareParam,
     compareFromParam,
@@ -562,6 +567,7 @@ export default async function RelatoriosPage({
               {!isMember && (
                 <TeamOwnerFilter teams={teamFilterOptions} members={memberFilterOptions} currentUserId={userId} multiple />
               )}
+              {!isMember && <SituacaoFilter />}
               <TagsFilter />
               <ClearReportFilters />
             </FilterGroup>

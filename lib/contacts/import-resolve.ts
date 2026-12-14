@@ -17,6 +17,7 @@ import { brazilianMobileVariants, resolveContactPhones } from "@/lib/phone-norma
 import { ESTADOS_BR } from "@/lib/contacts/constants";
 import { formatCep } from "@/lib/cep";
 import { MAPPING_NONE, MAPPING_SKIP } from "@/lib/contacts/import-mapping";
+import { coerceCustomFieldValue, stringifyCustomFieldValue, type CustomFieldDefinitionLike, type CustomFieldValue } from "@/lib/custom-fields";
 
 export type ContactImportField =
   | "name"
@@ -35,6 +36,22 @@ export type ContactImportField =
   | "neighborhood"
   | "city"
   | "state";
+
+/** Coluna mapeada pra um Campo Personalizado (Configurações → Campos
+ * Personalizados) em vez de um campo fixo do cadastro — pedido explícito:
+ * "não limitada a apenas uma coluna de campo personalizável", então cada
+ * definição da organização vira sua PRÓPRIA entrada em `detectColumns`
+ * (mesmo mecanismo de coluna↔campo que os campos fixos já usam, sem UI
+ * separada). O id já é único (cuid), então não precisa de prefixo pra não
+ * colidir com os nomes fixos acima — mas o prefixo deixa óbvio, em log e no
+ * código, que aquela coluna não é um campo do cadastro padrão.
+ */
+export type CustomFieldColumnField = `custom:${string}`;
+export type ImportColumnField = ContactImportField | CustomFieldColumnField;
+
+export function customFieldColumnKey(definitionId: string): CustomFieldColumnField {
+  return `custom:${definitionId}`;
+}
 
 /** Os 7 campos de endereço, na ordem em que aparecem no cadastro manual. */
 export type AddressField = "zipCode" | "address" | "addressNumber" | "addressComplement" | "neighborhood" | "city" | "state";
@@ -79,7 +96,7 @@ const FIELD_META: Record<ContactImportField, { candidates: string[]; required: b
 export const IMPORT_FIELDS = Object.keys(FIELD_META) as ContactImportField[];
 
 export type ColumnDetection = {
-  field: ContactImportField;
+  field: ImportColumnField;
   label: string;
   required: boolean;
   /** índice na linha de cabeçalho ORIGINAL (não normalizada) do arquivo — -1 = não encontrada. */
@@ -101,9 +118,13 @@ export type ColumnDetection = {
  * distinção, mandar -1 (índice "nenhuma coluna") caía neste `?? auto-detect`
  * e reimportava sozinho a MESMA coluna que a pessoa acabou de tirar.
  */
-export function detectColumns(rawHeaderRow: string[], overrides?: Partial<Record<ContactImportField, number>>): ColumnDetection[] {
+export function detectColumns(
+  rawHeaderRow: string[],
+  overrides?: Partial<Record<ImportColumnField, number>>,
+  customFieldDefinitions?: CustomFieldDefinitionLike[],
+): ColumnDetection[] {
   const normalizedHeaderRow = rawHeaderRow.map(normalizeHeader);
-  return IMPORT_FIELDS.map((field) => {
+  const fixed: ColumnDetection[] = IMPORT_FIELDS.map((field) => {
     const meta = FIELD_META[field];
     const overrideIndex = overrides?.[field];
     const index =
@@ -118,6 +139,31 @@ export function detectColumns(rawHeaderRow: string[], overrides?: Partial<Record
       headerLabel: index >= 0 ? rawHeaderRow[index] : null,
     };
   });
+  // Campos personalizados: 1 definição = 1 entrada aqui, igual a um campo
+  // fixo — reaproveita o MESMO mecanismo de detecção/override, então não
+  // existe limite de quantos podem ser mapeados ao mesmo tempo (cada um é
+  // uma coluna independente). Detecção automática só por igualdade exata do
+  // rótulo (sem lista de sinônimos, que não existe pra um nome definido pela
+  // própria organização) — sem bater, fica -1 até a pessoa escolher na tela.
+  // Nunca obrigatório NESTA tela (ver comentário em resolveImportPlan sobre
+  // `required` de campo personalizado não bloquear uma linha da planilha).
+  const custom: ColumnDetection[] = (customFieldDefinitions ?? []).map((def) => {
+    const field = customFieldColumnKey(def.id);
+    const overrideIndex = overrides?.[field];
+    const labelKey = normalizeHeader(def.label);
+    const index =
+      overrideIndex !== undefined
+        ? (overrideIndex >= 0 && overrideIndex < rawHeaderRow.length ? overrideIndex : -1)
+        : normalizedHeaderRow.findIndex((h) => h === labelKey);
+    return {
+      field,
+      label: def.label,
+      required: false,
+      index,
+      headerLabel: index >= 0 ? rawHeaderRow[index] : null,
+    };
+  });
+  return [...fixed, ...custom];
 }
 
 export type RowIssueCode =
@@ -129,7 +175,8 @@ export type RowIssueCode =
   | "INVALID_PHONE"
   | "INVALID_STATE"
   | "INVALID_ZIP"
-  | "UNKNOWN_SOURCE";
+  | "UNKNOWN_SOURCE"
+  | "INVALID_CUSTOM_FIELD";
 
 const STATE_BY_KEY = new Map<string, string>();
 for (const uf of ESTADOS_BR) {
@@ -200,7 +247,22 @@ export type ExistingContactMatch = {
    * existente, só acrescenta (mesmo espírito de "célula vazia nunca apaga"
    * dos demais campos, mas tag é lista, não substitui: duas listas se somam). */
   tagsToAdd: string[];
+  /** Mesma ideia de divergentFields, só que pra Campos Personalizados
+   * (Configurações → Campos Personalizados) — campo próprio porque mora num
+   * JSON à parte (Contact.customFieldValues), não numa coluna comum da
+   * tabela, então grava diferente (ver ContactUpdateWrite.customFieldValues,
+   * sempre o OBJETO INTEIRO já mesclado, nunca um PATCH — mesmo motivo de
+   * nunca apagar um campo que a planilha não tocou). */
+  customFieldChanges: CustomFieldChange[];
 };
+
+/** `rawValue` é o valor já no TIPO certo (número, boolean, ISO de data,
+ * dígitos do CPF) — o que de fato vai ser gravado; `oldValue`/`newValue` são
+ * só o texto formatado pra mostrar na tela (ver stringifyCustomFieldValue).
+ * Nunca reaproveitar `newValue` pra gravar: uma data vira "29/10/2026" (pt-BR)
+ * aqui, que o parser de DATE do próprio coerceCustomFieldValue não entende de
+ * volta. */
+export type CustomFieldChange = { id: string; label: string; oldValue: string; newValue: string; rawValue: Exclude<CustomFieldValue, null> };
 
 export type DivergentField = "jobTitle" | "source" | "company" | "email" | AddressField;
 
@@ -246,6 +308,11 @@ export type ImportPlanSummary = {
   ownerFallbacks: number;
   /** UF ou CEP que não deu pra entender — o contato entra mesmo assim, só sem esse campo. */
   addressWarnings: number;
+  /** Célula de campo personalizado que não bate com o tipo (CPF inválido,
+   * texto numa coluna Número, valor fora da lista de uma Seleção…) — só pra
+   * CONTATO NOVO (ver comentário em resolveImportPlan: linha duplicada não
+   * soma aviso de campo, mesmo padrão do endereço). Nunca bloqueia a linha. */
+  customFieldWarnings: number;
 };
 
 export type NewContactWrite = {
@@ -260,6 +327,11 @@ export type NewContactWrite = {
   responsavelId?: string;
   phoneNormalized: string | null;
   whatsappNormalized: string | null;
+  /** Só os campos personalizados que a linha de fato preencheu (valor já
+   * coerido pro tipo certo — ver coerceCustomFieldValue), chave = id da
+   * CustomFieldDefinition. `required` da definição NÃO bloqueia a linha
+   * aqui (ver comentário em resolveImportPlan). */
+  customFieldValues?: Record<string, Exclude<CustomFieldValue, null>>;
 } & Partial<Record<AddressField, string>>;
 
 /**
@@ -281,7 +353,16 @@ export type NewContactWrite = {
  * tagsToAdd em ExistingContactMatch): quem grava faz um `push`, nunca
  * sobrescreve a lista de tags do contato.
  */
-export type ContactUpdateWrite = { id: string; data: Partial<Record<DivergentField, string>>; tagsToAdd: string[] };
+export type ContactUpdateWrite = {
+  id: string;
+  data: Partial<Record<DivergentField, string>>;
+  tagsToAdd: string[];
+  /** Objeto JÁ MESCLADO (o que o contato tinha + o que mudou), pronto pra
+   * gravar direto em Contact.customFieldValues — nunca um patch parcial,
+   * porque essa coluna é um JSON inteiro, não campos separados (ver
+   * CustomFieldChange). Ausente = nenhum campo personalizado mudou. */
+  customFieldValues?: Record<string, Exclude<CustomFieldValue, null>>;
+};
 
 export type MemberInput = { userId: string; name: string; email: string };
 
@@ -370,6 +451,10 @@ export type ExistingContactInput = {
   email: string | null;
   /** Tags que o contato já tem — usado só pra calcular tagsToAdd (nunca remove uma tag existente). */
   tags: string[];
+  /** Valores de campo personalizado já salvos — só pra montar
+   * customFieldChanges (comparar e mesclar), nunca usado pra decidir
+   * duplicidade. */
+  customFieldValues: Record<string, unknown> | null;
 } & Record<AddressField, string | null>;
 
 const DIVERGENT_FIELD_LABELS: Record<DivergentField, string> = {
@@ -419,6 +504,38 @@ function buildTagsToAdd(existingTags: string[], newTags: string[]): string[] {
     toAdd.push(t);
   }
   return toAdd;
+}
+
+/**
+ * Mesma ideia de buildDivergentFields, mas pra Campos Personalizados: compara
+ * o valor JÁ CORRIDO (coerceCustomFieldValue) de cada coluna mapeada contra o
+ * que o contato já tem salvo (comparando o TEXTO formatado dos dois, não o
+ * valor cru — evita falso positivo por diferença de tipo, ex.: "5" vs 5).
+ * Devolve a lista pra mostrar na tela E o objeto JÁ MESCLADO (existente +
+ * mudanças) pronto pra gravar inteiro em Contact.customFieldValues — célula
+ * vazia na planilha nunca entra em `newValues` (ver chamador), então nunca
+ * apaga um campo que o contato já tinha preenchido.
+ */
+function buildCustomFieldChanges(
+  definitions: CustomFieldDefinitionLike[],
+  existingValues: Record<string, unknown> | null,
+  newValues: Record<string, Exclude<CustomFieldValue, null>>,
+): { changes: CustomFieldChange[]; merged: Record<string, Exclude<CustomFieldValue, null>> } {
+  const existing = (existingValues ?? {}) as Record<string, CustomFieldValue>;
+  const changes: CustomFieldChange[] = [];
+  const merged: Record<string, Exclude<CustomFieldValue, null>> = {};
+  for (const def of definitions) {
+    const oldRaw = existing[def.id] ?? null;
+    if (oldRaw !== null) merged[def.id] = oldRaw as Exclude<CustomFieldValue, null>;
+    if (!(def.id in newValues)) continue;
+    const newRaw = newValues[def.id];
+    const oldDisplay = oldRaw === null ? "" : stringifyCustomFieldValue(def, oldRaw);
+    const newDisplay = stringifyCustomFieldValue(def, newRaw);
+    if (newDisplay === oldDisplay) continue;
+    changes.push({ id: def.id, label: def.label, oldValue: oldDisplay, newValue: newDisplay, rawValue: newRaw });
+    merged[def.id] = newRaw;
+  }
+  return { changes, merged };
 }
 
 /** Sem acento, minúsculo, espaços colapsados — "  Produtor  RURAL" e "produtor rural" são o mesmo valor. */
@@ -482,17 +599,21 @@ export type ResolveImportInput = {
   jobTitleOptions: string[];
   /** Configurações → Origens (rótulos). */
   sourceOptions: string[];
+  /** Configurações → Campos Personalizados de CONTATO, na ordem de exibição —
+   * cada uma vira uma coluna própria em detectColumns (ver customFieldColumnKey). */
+  customFieldDefinitions?: CustomFieldDefinitionLike[];
   valueMappings?: ValueMappings;
   includeWrites: boolean;
 };
 
 /** Constrói o plano inteiro — mesma função pra prévia (includeWrites: false) e commit (includeWrites: true). */
 export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
-  const columns = detectColumns(input.rawHeaderRow, input.columnOverrides);
+  const customFieldDefs = input.customFieldDefinitions ?? [];
+  const columns = detectColumns(input.rawHeaderRow, input.columnOverrides, customFieldDefs);
   const byField = new Map(columns.map((c) => [c.field, c]));
   const missingRequiredColumns = columns.filter((c) => c.required && c.index === -1);
 
-  const cell = (row: string[], field: ContactImportField) => {
+  const cell = (row: string[], field: ImportColumnField) => {
     const idx = byField.get(field)!.index;
     return idx === -1 ? "" : (row[idx] ?? "").trim();
   };
@@ -604,6 +725,7 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
   let duplicateContacts = 0;
   let ownerFallbacks = 0;
   let addressWarnings = 0;
+  let customFieldWarnings = 0;
 
   for (let i = 0; i < input.dataRows.length; i++) {
     const row = input.dataRows[i];
@@ -703,11 +825,34 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
           .filter(Boolean)
       : [];
 
+    // Campos personalizados — célula vazia nunca entra aqui (igual a
+    // endereço/empresa/e-mail acima: nunca apaga o que já existe). Valor que
+    // não bate com o tipo (CPF inválido, texto numa coluna Número, opção fora
+    // da lista de Seleção…) não bloqueia a linha nem a decisão de duplicidade:
+    // só esse campo fica de fora, com um aviso (mesmo espírito de UF/CEP).
+    // `required` da definição é IGNORADO aqui de propósito — bloquear a
+    // linha inteira por causa de um campo personalizado que a planilha nem
+    // tenta preencher seria pior do que simplesmente deixar vazio (ninguém
+    // pediu isso; diferente de Cargo, que é obrigatório desde sempre).
+    const customFieldValues: Record<string, Exclude<CustomFieldValue, null>> = {};
+    const customFieldIssues: ResolvedRow["issues"] = [];
+    for (const def of customFieldDefs) {
+      const raw = cell(row, customFieldColumnKey(def.id));
+      if (!raw) continue;
+      try {
+        const value = coerceCustomFieldValue(def, raw);
+        if (value !== null) customFieldValues[def.id] = value;
+      } catch (err) {
+        customFieldIssues.push({ code: "INVALID_CUSTOM_FIELD", message: `${def.label} "${raw}" — ${(err as Error).message}` });
+      }
+    }
+
     const claimant = findClaim(phoneNormalized) ?? findClaim(whatsappNormalized);
     if (claimant) {
       duplicateContacts += 1;
       for (const d of [jobTitle, source, responsavel]) if (d.pending) d.pending.duplicateRows += 1;
       issues.push({ code: "DUPLICATE_CONTACT", message: "Já existe contato com esse telefone ou WhatsApp — linha ignorada" });
+      const customFieldResult = claimant === "in-file" ? null : buildCustomFieldChanges(customFieldDefs, claimant.customFieldValues, customFieldValues);
       const existingContact: ExistingContactMatch | null =
         claimant === "in-file"
           ? null
@@ -719,16 +864,18 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
               responsavelActive: claimant.responsavelActive,
               divergentFields: buildDivergentFields(claimant, { jobTitle: jobTitle.value, source: source.value, company, email, ...address }),
               tagsToAdd: buildTagsToAdd(claimant.tags, tags),
+              customFieldChanges: customFieldResult!.changes,
             };
       if (
         existingContact &&
-        (existingContact.divergentFields.length > 0 || existingContact.tagsToAdd.length > 0) &&
+        (existingContact.divergentFields.length > 0 || existingContact.tagsToAdd.length > 0 || existingContact.customFieldChanges.length > 0) &&
         !updatesByContactId.has(existingContact.id)
       ) {
         updatesByContactId.set(existingContact.id, {
           id: existingContact.id,
           data: Object.fromEntries(existingContact.divergentFields.map((f) => [f.field, f.newValue])),
           tagsToAdd: existingContact.tagsToAdd,
+          ...(existingContact.customFieldChanges.length > 0 ? { customFieldValues: customFieldResult!.merged } : {}),
         });
       }
       rows.push({ ...resolvedRow, willImport: false, issues, existingContact });
@@ -771,6 +918,10 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
       addressWarnings += 1;
       issues.push(...addressIssues);
     }
+    if (customFieldIssues.length > 0) {
+      customFieldWarnings += 1;
+      issues.push(...customFieldIssues);
+    }
 
     toCreate += 1;
     rows.push({ ...resolvedRow, willImport: true, issues });
@@ -787,6 +938,7 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
         responsavelId,
         phoneNormalized,
         whatsappNormalized,
+        ...(Object.keys(customFieldValues).length > 0 ? { customFieldValues } : {}),
         ...address,
       });
     }
@@ -802,6 +954,7 @@ export function resolveImportPlan(input: ResolveImportInput): ImportPlan {
     ownerFallbacks,
     duplicateContacts,
     addressWarnings,
+    customFieldWarnings,
   };
 
   // Ordem da tela: o que bloqueia primeiro, depois o que tem mais linhas.
