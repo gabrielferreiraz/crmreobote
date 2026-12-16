@@ -3,6 +3,7 @@ import { diffFields, type AuditChange } from "@/lib/audit-diff";
 import { NextResponse } from "next/server";
 import { prisma, prismaRaw } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
+import { getCurrentMembership } from "@/lib/current-membership";
 import { deleteAvatar } from "@/lib/r2";
 import { runWithTenant, setTenantOnTx } from "@/lib/tenant-context";
 import { cleanupInstanceIfDisconnected } from "@/lib/whatsapp/instance-cleanup";
@@ -23,12 +24,20 @@ export async function PATCH(
   { params }: { params: Promise<{ userId: string }> },
 ) {
   const { userId } = await params;
-  const access = await requireRole(["OWNER"]);
+  const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
   if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
+  }
+  // Fora o Dono, só o RH passa daqui, e só pra ativar/inativar: o corpo precisa ter APENAS "active".
+  const asRh = access.role !== "OWNER";
+  if (asRh) {
+    const onlyActive = Object.keys(body).length === 1 && typeof (body as { active?: unknown }).active === "boolean";
+    if (!onlyActive || (await getCurrentMembership())?.area !== "RECURSOS_HUMANOS") {
+      return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+    }
   }
   const { role, teamId, active, name, canManageProcesses, panelNichosSupervisorAccess, area, birthDate, email, countsTowardGoal, showInPodium, showInMonthRanking, academyOnboardingAction } = body as {
     role?: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
@@ -134,6 +143,9 @@ export async function PATCH(
       where: { organizationId_userId: { organizationId: access.organizationId, userId } },
     });
     if (!membership) return NextResponse.json({ error: "Membro não encontrado" }, { status: 404 });
+    if (asRh && membership.role === "OWNER") {
+      return NextResponse.json({ error: "Só um Dono pode ativar ou inativar outro Dono" }, { status: 403 });
+    }
 
     // Nome, e-mail (= login) e nascimento vivem em User, que é GLOBAL — só o
     // Dono da organização EXCLUSIVA da pessoa pode mudá-los (ver

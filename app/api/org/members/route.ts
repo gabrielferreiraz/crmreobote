@@ -3,11 +3,13 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
+import { getCurrentMembership } from "@/lib/current-membership";
 import { runWithTenant } from "@/lib/tenant-context";
 import { logAudit } from "@/lib/audit-log";
 import { getClientIp } from "@/lib/rate-limit";
 import { getUserOrganizationIds, EMAIL_BELONGS_TO_OTHER_ORG_MESSAGE } from "@/lib/org-membership-guard";
 import { initialAcademyOnboardingState } from "@/lib/academy-onboarding";
+import { encryptCredential } from "@/lib/security/credential-crypto";
 import { enqueueWebhookEvent, buildMemberWebhookPayload } from "@/lib/webhooks/enqueue";
 
 export const dynamic = "force-dynamic";
@@ -28,20 +30,30 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const access = await requireRole(["OWNER"]);
+  const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
   if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+  // Fora o Dono, só o RH cria usuário — e só com papel Membro (ver validação de role abaixo).
+  const asRh = access.role !== "OWNER";
+  if (asRh && (await getCurrentMembership())?.area !== "RECURSOS_HUMANOS") {
+    return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+  }
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
-  const { name, email, role, area, password, academyRequired } = body as {
+  const { name, email, role, area, password, academyRequired, gmail, gmailPassword, phoneModel, imei } = body as {
     name?: string;
     email?: string;
     role?: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
     area?: AreaValue;
     password?: string;
     academyRequired?: boolean;
+    /** Opcionais: cadastram, junto do usuário, o Gmail e o celular dele (Celulares e Tablets). */
+    gmail?: string;
+    gmailPassword?: string;
+    phoneModel?: string;
+    imei?: string;
   };
 
   // Só o Dono cria usuário — não é só "quem pode convidar com qual papel"
@@ -55,6 +67,9 @@ export async function POST(req: Request) {
   }
   if (!["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"].includes(role)) {
     return NextResponse.json({ error: "role inválido" }, { status: 400 });
+  }
+  if (asRh && role !== "MEMBER") {
+    return NextResponse.json({ error: "O RH só pode cadastrar usuários com papel Membro" }, { status: 403 });
   }
   if (area !== undefined && !isValidArea(area)) {
     return NextResponse.json({ error: "Área inválida" }, { status: 400 });
@@ -71,7 +86,44 @@ export async function POST(req: Request) {
 
   const normalizedEmail = email.trim().toLowerCase();
 
+  for (const v of [gmail, gmailPassword, phoneModel, imei]) {
+    if (v !== undefined && typeof v !== "string") return NextResponse.json({ error: "Dados do celular inválidos" }, { status: 400 });
+  }
+  const gmailValue = gmail?.trim().toLowerCase() || null;
+  const phoneModelValue = phoneModel?.trim().slice(0, 120) || null;
+  const imeiValue = imei?.replace(/\s|-/g, "") || null;
+  if (gmailValue && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmailValue)) {
+    return NextResponse.json({ error: "Gmail inválido" }, { status: 400 });
+  }
+  if (imeiValue && !/^\d{14,17}$/.test(imeiValue)) {
+    return NextResponse.json({ error: "IMEI deve ter de 14 a 17 números" }, { status: 400 });
+  }
+  if (imeiValue && !phoneModelValue) {
+    return NextResponse.json({ error: "Informe o modelo do celular junto com o IMEI" }, { status: 400 });
+  }
+
+  // Cifra antes de criar qualquer coisa: sem a chave no servidor, o cadastro nem começa.
+  if (gmailPassword && gmailPassword.length > 200) {
+    return NextResponse.json({ error: "Senha do Gmail longa demais" }, { status: 400 });
+  }
+  let gmailPasswordEnc: string | null = null;
+  if (gmailValue && gmailPassword) {
+    try {
+      gmailPasswordEnc = encryptCredential(gmailPassword);
+    } catch {
+      return NextResponse.json({ error: "Criptografia não configurada no servidor (CREDENTIALS_ENCRYPTION_KEY)." }, { status: 503 });
+    }
+  }
+
   return runWithTenant(access.organizationId, async () => {
+    // Antes de criar qualquer coisa: IMEI repetido derrubaria o cadastro do celular com o usuário já criado.
+    if (imeiValue) {
+      const dup = await prisma.phoneDevice.findFirst({
+        where: { organizationId: access.organizationId, OR: [{ imei1: imeiValue }, { imei2: imeiValue }] },
+        select: { id: true },
+      });
+      if (dup) return NextResponse.json({ error: "Esse IMEI já está cadastrado em outro aparelho" }, { status: 409 });
+    }
     let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
     if (user) {
@@ -129,6 +181,24 @@ export async function POST(req: Request) {
       include: { user: { select: { id: true, name: true, email: true, image: true } } },
     });
 
+    if (phoneModelValue) {
+      await prisma.phoneDevice.create({
+        data: {
+          organizationId: access.organizationId,
+          type: "CELULAR",
+          model: phoneModelValue,
+          imei1: imeiValue,
+          status: "EM_USO",
+          holderMemberId: membership.id,
+        },
+      });
+    }
+    if (gmailValue) {
+      await prisma.memberCredential.create({
+        data: { organizationId: access.organizationId, memberId: membership.id, system: "Gmail", username: gmailValue, passwordEnc: gmailPasswordEnc },
+      });
+    }
+
     await logAudit({
       organizationId: access.organizationId,
       actorUserId: access.userId,
@@ -137,7 +207,7 @@ export async function POST(req: Request) {
       targetType: "User",
       targetId: user.id,
       targetLabel: membership.user.name,
-      detail: `${membership.user.name} (${membership.user.email}) · papel ${role} · área ${membershipArea}`,
+      detail: `${membership.user.name} (${membership.user.email}) · papel ${role} · área ${membershipArea}${phoneModelValue ? ` · celular ${phoneModelValue}` : ""}${gmailValue ? " · Gmail cadastrado" : ""}`,
       ip: getClientIp(req),
     });
 

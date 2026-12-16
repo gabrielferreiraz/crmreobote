@@ -94,8 +94,13 @@ export async function wonValueByPerson(args: {
   // comparação direta estourar o limite de profundidade do TypeScript
   // ("Excessive stack depth comparing types") a cada novo model adicionado;
   // o cast em 2 passos evita a comparação estrutural recursiva sem mudar o
-  // comportamento em runtime (são o mesmo client Prisma de sempre).
-  const client = (args.db ?? prisma) as unknown as Prisma.TransactionClient;
+  // comportamento em runtime (são o mesmo client Prisma de sempre). A
+  // anotação `: unknown` na variável intermediária é o que de fato evita o
+  // estouro — sem ela, o TypeScript ainda precisa inferir o tipo completo e
+  // complexo de `prisma`/`args.db` antes de aplicar os casts, voltando a
+  // estourar quando o schema cresce mais (como aconteceu de novo em 12/2026).
+  const rawClient: unknown = args.db ?? prisma;
+  const client = rawClient as Prisma.TransactionClient;
   const wanted = new Set(personIds);
 
   const plain = await client.deal.groupBy({
