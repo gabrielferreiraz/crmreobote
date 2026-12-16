@@ -41,7 +41,22 @@ function fixture(options = {}) {
   const tx = {
     $queryRaw: async () => [],
     organizationUser: {
-      findFirst: async ({ where }) => where.userId === 'actor' ? (options.noActor ? null : actor) : where.userId === 'target' && !options.noTarget ? { active: true, role: 'MEMBER', area: 'VENDAS' } : null,
+      // A consulta do ATOR nunca tem `area` no where; a do DESTINO sempre
+      // tem (ver lib/api/painel-redistribution.ts) — é o que diferencia as
+      // duas chamadas quando ownerId === actorId (supervisor mandando um
+      // lead para si mesmo). O destino respeita de verdade o filtro de role
+      // (string ou {in:[...]}), pra testar que a regra do código é a que
+      // decide, não o mock.
+      findFirst: async ({ where }) => {
+        if (where.area === undefined) return where.userId === 'actor' ? (options.noActor ? null : actor) : null;
+        if (options.noTarget) return null;
+        const targetUserId = where.userId;
+        const targetRole = targetUserId === 'actor' ? actor.role : (options.targetRole || 'MEMBER');
+        const roleFilter = where.role;
+        const roleOk = typeof roleFilter === 'string' ? roleFilter === targetRole : Array.isArray(roleFilter?.in) ? roleFilter.in.includes(targetRole) : true;
+        if (!roleOk) return null;
+        return targetUserId === 'target' || targetUserId === 'actor' ? { active: true, role: targetRole, area: 'VENDAS' } : null;
+      },
       // Escopo normal (supervisor/gerente de verdade): where.userId.in. Treinamento
       // para supervisor (panelNichosSupervisorAccess): where.teamId, sem leaderId.
       findMany: async ({ where }) => where.userId ? where.userId.in.filter(id => active.has(id)).map(userId => ({ userId }))
@@ -215,6 +230,15 @@ test('a supervisor receives free leads from any team, but never the active work 
   await lost.run(); assert.equal(lost.state.contacts[0].responsavelId, 'target'); assert.equal(untouched(lost).ownerId, 'another-team');
   const open = fixture({ role: 'SUPERVISOR', active: ['another-team'] }); open.state.deals[0].ownerId = 'another-team'; open.state.contacts[0].responsavelId = 'another-team';
   await assert.rejects(open.run(), e => e.code === 'BLOCKED_OPEN_ACTIVE'); assert.deepEqual(open.state.writes, []);
+});
+test('a supervisor can send a free lead to HIMSELF (ownerId === actorId) — he sells too, not just distributes', async () => {
+  const f = fixture({ role: 'SUPERVISOR' });
+  const result = await f.run(input({ ownerId: 'actor' }));
+  assert.equal(result.outcome, 'updated'); assert.equal(f.state.contacts[0].responsavelId, 'actor'); assert.equal(f.state.deals[0].ownerId, 'actor');
+});
+test('a MANAGER (not MEMBER/SUPERVISOR) as destination is still rejected — the role check is real, not just "found someone"', async () => {
+  const f = fixture({ role: 'SUPERVISOR', targetRole: 'MANAGER' });
+  await assert.rejects(f.run(), e => e.code === 'OWNER_NOT_ACTIVE');
 });
 
 // ---- Último recurso: telefone que não existe no CRM ----

@@ -148,7 +148,13 @@ export async function redistributeExistingDeal(tx: Prisma.TransactionClient, org
   if (!actor || !(["OWNER", "MANAGER", "SUPERVISOR"].includes(actor.role) || actsAsTrainingSupervisor)) {
     fail("ACTOR_NOT_AUTHORIZED", "O solicitante não tem permissão ativa para redistribuir negócios.", 403);
   }
-  const target = await tx.organizationUser.findFirst({ where: { organizationId, userId: input.ownerId, active: true, role: "MEMBER", area: "VENDAS" } });
+  // SUPERVISOR também vende (lidera a própria equipe, mas continua com meta
+  // e negócios) — pedido explícito (12/2026): um supervisor usando o Painel
+  // Nichos precisa poder mandar um lead para SI MESMO, não só para os
+  // consultores (MEMBER) do time dele.
+  const target = await tx.organizationUser.findFirst({
+    where: { organizationId, userId: input.ownerId, active: true, role: { in: ["MEMBER", "SUPERVISOR"] }, area: "VENDAS" },
+  });
   if (!target) fail("OWNER_NOT_ACTIVE", "O consultor de destino não é um membro ativo de vendas desta organização.", 400);
 
   // O consultor de destino precisa estar na equipe de quem pede. Os leads, não: quem decide se um lead está livre é a regra de elegibilidade.

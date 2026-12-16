@@ -71,7 +71,7 @@ Limite de 30/minuto por chave. Solicitação:
 
 `dealId` é uma restrição opcional quando o ID original já é conhecido. Sem ele, a busca automática aplica as decisões descritas acima. A etapa pertence a esse mesmo funil; esta versão não transfere negócios entre funis.
 
-O solicitante é conferido novamente no CRM. Deve estar ativo como OWNER, MANAGER ou SUPERVISOR. O destino deve ser MEMBER ativo de Vendas. OWNER tem escopo global; MANAGER e SUPERVISOR só enviam para as equipes que gerenciam ou lideram (403 fora delas).
+O solicitante é conferido novamente no CRM. Deve estar ativo como OWNER, MANAGER ou SUPERVISOR. O destino deve ser MEMBER ou SUPERVISOR ativo de Vendas — um SUPERVISOR também vende e pode mandar um lead para si mesmo, não só para os MEMBER do time dele. OWNER tem escopo global; MANAGER e SUPERVISOR só enviam para as equipes que gerenciam ou lideram, incluindo o próprio SUPERVISOR líder daquela equipe (403 fora delas).
 
 A busca compara variantes nos quatro campos `phoneNormalized`, `whatsappNormalized`, `phone` e `whatsapp`. Considera formato, DDI 55, zero nacional, operadora e nono dígito de celular. Um fixo antigo como `0624250000` pode corresponder a `55624250000` já salvo; nenhuma dessas variantes é usada para substituir o cadastro. Número com `+` e DDI estrangeiro não recebe variantes brasileiras.
 
