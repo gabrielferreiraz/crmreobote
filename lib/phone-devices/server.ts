@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/app/generated/prisma/client";
-import type { DeviceRow, MemberOption } from "./types";
+import { effectiveStatus, type DeviceRow, type MemberOption } from "./types";
 
 const include = {
   holder: { select: { id: true, area: true, active: true, user: { select: { name: true, email: true } } } },
@@ -23,14 +23,12 @@ export function toRow(d: DeviceWithHolder): DeviceRow {
     status: d.status,
     condition: d.condition,
     inventoryCheck: d.inventoryCheck,
+    holderKind: d.holderKind,
     holderMemberId: d.holderMemberId,
     holderName: d.holderName,
     holder: d.holder ? { id: d.holder.id, name: d.holder.user.name, email: d.holder.user.email, area: d.holder.area, active: d.holder.active } : null,
     deliveredAt: d.deliveredAt ? d.deliveredAt.toISOString().slice(0, 10) : null,
     accessories: d.accessories,
-    installmentCount: d.installmentCount,
-    installmentValue: d.installmentValue ? Number(d.installmentValue) : null,
-    installmentsPaid: d.installmentsPaid,
     deductFromCommission: d.deductFromCommission,
     paymentNotes: d.paymentNotes,
     context: d.context,
@@ -41,6 +39,16 @@ export function toRow(d: DeviceWithHolder): DeviceRow {
 /** Chamar dentro de runWithTenant. */
 export async function listDevices(organizationId: string): Promise<DeviceRow[]> {
   const rows = await prisma.phoneDevice.findMany({ where: { organizationId }, orderBy: [{ type: "asc" }, { createdAt: "desc" }], include });
+  return rows.map(toRow);
+}
+
+/** Aparelhos cujo titular (OrganizationUser) está inativo (active = false). Chamar dentro de runWithTenant. */
+export async function listInactiveHolderDevices(organizationId: string): Promise<DeviceRow[]> {
+  const rows = await prisma.phoneDevice.findMany({
+    where: { organizationId, holder: { active: false } },
+    orderBy: [{ holder: { user: { name: "asc" } } }, { type: "asc" }],
+    include,
+  });
   return rows.map(toRow);
 }
 
@@ -57,6 +65,35 @@ export async function listMemberOptions(organizationId: string): Promise<MemberO
     select: { id: true, area: true, active: true, user: { select: { name: true, email: true } } },
   });
   return members.map((m) => ({ id: m.id, name: m.user.name, email: m.user.email, area: m.area, active: m.active }));
+}
+
+export type DeviceStats = {
+  phones: { total: number; inUse: number; stock: number };
+  tablets: { total: number; inUse: number; stock: number };
+  /** Aparelhos em uso sobre o total, em % (perdidos não entram no total). null se não há aparelho. */
+  usageRate: number | null;
+  /** Disponíveis ou em manutenção. */
+  idle: number;
+  lost: number;
+};
+
+/** Números da "Visão geral dos aparelhos". Chamar dentro de runWithTenant. */
+export async function getDeviceStats(organizationId: string): Promise<DeviceStats> {
+  const rows = await prisma.phoneDevice.findMany({ where: { organizationId }, select: { type: true, status: true, holderMemberId: true, holderName: true } });
+  const phones = { total: 0, inUse: 0, stock: 0 };
+  const tablets = { total: 0, inUse: 0, stock: 0 };
+  let idle = 0;
+  let lost = 0;
+  for (const r of rows) {
+    const st = effectiveStatus(r);
+    if (st === "PERDIDO") { lost++; continue; }
+    const g = r.type === "TABLET" ? tablets : phones;
+    g.total++;
+    if (st === "EM_USO") g.inUse++;
+    else { g.stock++; idle++; }
+  }
+  const total = phones.total + tablets.total;
+  return { phones, tablets, usageRate: total ? Math.round(((phones.inUse + tablets.inUse) / total) * 100) : null, idle, lost };
 }
 
 export { include as deviceInclude };

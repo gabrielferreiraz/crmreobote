@@ -8,7 +8,7 @@ import { MembersTable } from "./members-table";
 
 export default async function UsuariosSettingsPage() {
   const session = await auth();
-  // RH também consulta a lista (somente leitura: criar/editar continua só do Dono, ver /api/org/members).
+  // RH também consulta a lista (pode ativar/inativar; criar/editar continua só do Dono, ver /api/org/members).
   const membership = await getCurrentMembership();
   if (!session?.user.role || (!["OWNER", "MANAGER"].includes(session.user.role) && membership?.area !== "RECURSOS_HUMANOS")) {
     redirect("/configuracoes");
@@ -69,7 +69,10 @@ export default async function UsuariosSettingsPage() {
           initialMembers={members}
           currentUserId={session.user.id}
           isOwner={session.user.role === "OWNER"}
+          canToggleActive={membership?.area === "RECURSOS_HUMANOS"}
           previewName={session.user.name ?? "Consultor"}
+          // Senha que já vem preenchida no cadastro: fica só no ambiente do servidor e só vai para quem pode cadastrar.
+          defaultPassword={session.user.role === "OWNER" || membership?.area === "RECURSOS_HUMANOS" ? (process.env.DEFAULT_MEMBER_PASSWORD ?? "") : ""}
         />
       </div>
     );

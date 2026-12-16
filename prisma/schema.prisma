@@ -4630,6 +4630,12 @@ enum PhoneDeviceCheck {
   NAO_ACHOU
 }
 
+// Quem usa o aparelho: consultor (colaborador) ou funcionário da retaguarda/diretoria.
+enum PhoneHolderKind {
+  COLABORADOR
+  FUNCIONARIO
+}
+
 enum PhoneDeviceCondition {
   NOVO
   BOM
@@ -4656,6 +4662,7 @@ model PhoneDevice {
   status         PhoneDeviceStatus    @default(DISPONIVEL)
   condition      PhoneDeviceCondition @default(BOM)
   inventoryCheck PhoneDeviceCheck?
+  holderKind     PhoneHolderKind @default(COLABORADOR)
   // Quem está com o aparelho agora (OrganizationUser.id). Nome nunca é copiado:
   // vem da relação. holderName só para quem não é membro (ex.: quem já saiu).
   holderMemberId String?
@@ -4663,9 +4670,6 @@ model PhoneDevice {
   deliveredAt    DateTime?
   accessories    String?
   // Venda parcelada do tablet ao consultor.
-  installmentCount     Int?
-  installmentValue     Decimal? @db.Decimal(12, 2)
-  installmentsPaid     Int?
   deductFromCommission Boolean  @default(false)
   paymentNotes         String?
   // Texto livre da planilha (ex.: "perdeu o celular", "não está na caixa").
@@ -4686,7 +4690,7 @@ model PhoneDevice {
   @@index([holderMemberId])
 }
 
-// Conta de um membro em outro sistema (Gmail, Outlook, Agendor...). A senha é
+// Conta de um membro em outro sistema (Gmail, Outlook, Amplitude...). A senha é
 // SEMPRE cifrada (AES-256-GCM, ver lib/security/credential-crypto.ts) — nunca
 // hash (o RH precisa ler) e nunca texto puro. A senha do login do CRM não entra
 // aqui: ela continua só em User.password (bcrypt).

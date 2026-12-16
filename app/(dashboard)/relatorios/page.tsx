@@ -28,6 +28,8 @@ import { getCurrentMembership } from "@/lib/current-membership";
 import { resolveAvatarUrl } from "@/lib/r2";
 import { AdminReportsView } from "./admin-reports-view";
 import { RhReportsView } from "./rh-reports-view";
+import { getDeviceStats } from "@/lib/phone-devices/server";
+import { runWithTenant } from "@/lib/tenant-context";
 import { MetaAdsReportView } from "./meta-ads-view";
 import { ReportTabs } from "./report-tabs";
 import { seesOrganizationWideCommercialReport } from "@/lib/reports/scope";
@@ -107,7 +109,11 @@ export default async function RelatoriosPage({
   // admin-reports-view.tsx) — não tem relação com o filtro do comercial,
   // só reaproveita os mesmos nomes de parâmetro de URL.
   const area = await getCurrentUserArea();
-  if (area === "RECURSOS_HUMANOS" && (await auth())!.user.role !== "OWNER") return <RhReportsView />;
+  if (area === "RECURSOS_HUMANOS" && (await auth())!.user.role !== "OWNER") {
+    const membership = await getCurrentMembership();
+    const stats = await runWithTenant(membership!.organizationId, () => getDeviceStats(membership!.organizationId));
+    return <RhReportsView stats={stats} />;
+  }
   // Administrativo tem DUAS abas: o relatório dele (padrão) e o Comercial completo (?view=comercial),
   // este último lendo a organização inteira, só para leitura (ver lib/reports/scope.ts).
   const orgWideAdmin = seesOrganizationWideCommercialReport(area);

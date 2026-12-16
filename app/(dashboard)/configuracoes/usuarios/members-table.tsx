@@ -9,6 +9,8 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DeactivateMemberDialog } from "./deactivate-member-dialog";
+import { MemberDrawer } from "./member-drawer";
 import { PasswordInput } from "@/components/password-input";
 import { LoadingDots } from "@/components/loading-dots";
 import { Select } from "@/components/select";
@@ -114,16 +116,38 @@ function lastSeenFull(lastActiveAt: Member["lastActiveAt"]) {
   });
 }
 
+const CORPORATE_DOMAIN = "reoboteconsorcios.com.br";
+
+/** "Caiki Lenis" → "caiki.lenis@reoboteconsorcios.com.br" (primeiro e último nome, sem acento). */
+function suggestCorporateEmail(fullName: string): string {
+  const parts = fullName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  const local = parts.length === 1 ? parts[0] : `${parts[0]}.${parts[parts.length - 1]}`;
+  return `${local}@${CORPORATE_DOMAIN}`;
+}
+
 export function MembersTable({
   initialMembers,
   currentUserId,
   isOwner,
+  canToggleActive = false,
   previewName,
+  defaultPassword = "",
 }: {
   initialMembers: Member[];
   currentUserId: string;
   isOwner: boolean;
+  /** RH: pode ativar/inativar (menos Donos e a si mesmo), sem os demais poderes do Dono. */
+  canToggleActive?: boolean;
   previewName: string;
+  /** Senha que já vem preenchida no cadastro (CRM e Gmail); dá para trocar antes de salvar. */
+  defaultPassword?: string;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"active" | "inactive">("active");
@@ -134,6 +158,10 @@ export function MembersTable({
   const [academyPreviewOpen, setAcademyPreviewOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [gmail, setGmail] = useState("");
+  const [gmailPassword, setGmailPassword] = useState(defaultPassword);
+  const [phoneModel, setPhoneModel] = useState("");
+  const [imei, setImei] = useState("");
   const [role, setRole] = useState<Member["role"]>("MEMBER");
   const [area, setNewMemberArea] = useState<Member["area"]>("VENDAS");
   const [newMemberAcademyRequired, setNewMemberAcademyRequired] = useState(true);
@@ -141,12 +169,14 @@ export function MembersTable({
   // gerada pelo sistema (ver POST /api/org/members). O botão "Adicionar
   // usuário" abaixo já é isOwner-only, então este campo só existe pra quem
   // pode preenchê-lo.
-  const [createPassword, setCreatePassword] = useState("");
+  const [createPassword, setCreatePassword] = useState(defaultPassword);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
   const [memberToDeactivate, setMemberToDeactivate] = useState<Member | null>(null);
   const [memberToReset, setMemberToReset] = useState<Member | null>(null);
+  const [usuarioSelecionado, setUsuarioSelecionado] = useState<Member | null>(null);
+  const [drawerAberto, setDrawerAberto] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -234,6 +264,14 @@ export function MembersTable({
     setOpenFilter(null);
   }
 
+  // Aparelhos e credenciais são só do Dono e do RH (as APIs conferem de novo).
+  const canSeeDetails = isOwner || canToggleActive;
+
+  function abrirDrawer(member: Member) {
+    setUsuarioSelecionado(member);
+    setDrawerAberto(true);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -248,6 +286,10 @@ export function MembersTable({
         role,
         area,
         password: createPassword,
+        gmail: gmail.trim() || undefined,
+        gmailPassword: gmail.trim() && gmailPassword ? gmailPassword : undefined,
+        phoneModel: phoneModel.trim() || undefined,
+        imei: imei.trim() || undefined,
         academyRequired: role === "MEMBER" && area === "VENDAS" ? newMemberAcademyRequired : undefined,
       }),
     });
@@ -263,10 +305,14 @@ export function MembersTable({
     setOpen(false);
     setName("");
     setEmail("");
+    setGmail("");
+    setGmailPassword(defaultPassword);
+    setPhoneModel("");
+    setImei("");
     setRole("MEMBER");
     setNewMemberArea("VENDAS");
     setNewMemberAcademyRequired(true);
-    setCreatePassword("");
+    setCreatePassword(defaultPassword);
     router.refresh();
   }
 
@@ -291,6 +337,7 @@ export function MembersTable({
       body: JSON.stringify({ active }),
     });
     if (res.ok) router.refresh();
+    else window.alert((await res.json().catch(() => null))?.error ?? "Não foi possível alterar o usuário");
   }
 
   async function setCanManageProcesses(userId: string, canManageProcesses: boolean) {
@@ -475,12 +522,14 @@ export function MembersTable({
             diálogo. Reforçado também no servidor (POST /api/org/members é
             OWNER-only), esta checagem aqui é só pra não oferecer um botão
             que ia devolver 403. */}
-        {isOwner && (
+        {(isOwner || canToggleActive) && (
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setAcademyPreviewOpen(true)} className="btn-secondary">
-              <Eye className="h-4 w-4" strokeWidth={2} />
-              Ver primeiro acesso
-            </button>
+            {isOwner && (
+              <button type="button" onClick={() => setAcademyPreviewOpen(true)} className="btn-secondary">
+                <Eye className="h-4 w-4" strokeWidth={2} />
+                Ver primeiro acesso
+              </button>
+            )}
             <button onClick={() => setOpen(true)} className="btn-primary">
               <Plus className="h-4 w-4" strokeWidth={2.5} />
               Adicionar usuário
@@ -584,7 +633,13 @@ export function MembersTable({
             return (
             <div
               key={m.id}
-              className={`grid grid-cols-1 gap-3 p-4 transition-colors lg:items-center lg:gap-4 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 ${GRID_COLS} ${!m.active ? "opacity-60" : ""}`}
+              onClick={(e) => {
+                // Clique na linha abre o painel; botões, selects e links continuam fazendo só o que já faziam.
+                const target = e.target as HTMLElement;
+                if (!canSeeDetails || !e.currentTarget.contains(target) || target.closest("button, a, input, label")) return;
+                abrirDrawer(m);
+              }}
+              className={`${canSeeDetails ? "cursor-pointer " : ""}grid grid-cols-1 gap-3 p-4 transition-colors lg:items-center lg:gap-4 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 ${GRID_COLS} ${!m.active ? "opacity-60" : ""}`}
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 {isOwner ? (
@@ -608,7 +663,13 @@ export function MembersTable({
                 )}
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                    <span className="min-w-0 truncate">{m.user.name}</span>
+                    {canSeeDetails ? (
+                      <button type="button" onClick={() => abrirDrawer(m)} className="min-w-0 truncate text-left hover:underline">
+                        {m.user.name}
+                      </button>
+                    ) : (
+                      <span className="min-w-0 truncate">{m.user.name}</span>
+                    )}
                     {!m.active && (
                       <Badge tone="neutral" className="shrink-0">
                         Inativo
@@ -819,6 +880,18 @@ export function MembersTable({
                     </>
                   )}
                 </div>
+              ) : canToggleActive && m.role !== "OWNER" && m.user.id !== currentUserId ? (
+                <div className="flex shrink-0 items-center gap-1 lg:justify-self-end">
+                  {m.active ? (
+                    <button type="button" onClick={() => setMemberToDeactivate(m)} className="icon-btn-labeled hover:text-amber-600 dark:hover:text-amber-400" aria-label={`Desativar ${m.user.name}`}>
+                      <UserX className="h-3.5 w-3.5" strokeWidth={2} /> Inativar
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => setActive(m.user.id, true)} className="icon-btn-labeled hover:text-emerald-600 dark:hover:text-emerald-400" aria-label={`Reativar ${m.user.name}`}>
+                      <UserCheck className="h-3.5 w-3.5" strokeWidth={2} /> Reativar
+                    </button>
+                  )}
+                </div>
               ) : (
                 <span className="hidden lg:block" />
               )}
@@ -871,19 +944,27 @@ export function MembersTable({
           <h2 className="mb-4 text-lg font-semibold text-neutral-900 dark:text-neutral-100">Adicionar usuário</h2>
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="space-y-1">
-              <label className="field-label">E-mail</label>
+              <label className="field-label">Nome (se ainda não existir)</label>
               <input
                 autoFocus
+                value={name}
+                onChange={(e) => {
+                  // Atualiza o e-mail enquanto ele estiver vazio ou ainda for a sugestão do nome anterior (ou seja, não foi editado à mão).
+                  if (email === "" || email === suggestCorporateEmail(name)) setEmail(suggestCorporateEmail(e.target.value));
+                  setName(e.target.value);
+                }}
+                className="field-input"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="field-label">E-mail <span className="font-normal text-neutral-400">(sugerido pelo nome)</span></label>
+              <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="field-input"
               />
-            </div>
-            <div className="space-y-1">
-              <label className="field-label">Nome (se ainda não existir)</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} className="field-input" />
             </div>
             <div className="space-y-1">
               <label className="field-label">Senha (se ainda não existir)</label>
@@ -900,11 +981,37 @@ export function MembersTable({
                 onChange={(v) => setRole(v as Member["role"])}
                 options={[
                   { value: "MEMBER", label: "Membro" },
-                  { value: "SUPERVISOR", label: "Supervisor" },
-                  { value: "MANAGER", label: "Gerente" },
-                  ...(isOwner ? [{ value: "OWNER", label: "Dono" }] : []),
+                  // RH cria só Membro: papel maior daria a quem cadastra o poder de criar um chefe com a senha que ele mesmo define.
+                  ...(isOwner
+                    ? [
+                        { value: "SUPERVISOR", label: "Supervisor" },
+                        { value: "MANAGER", label: "Gerente" },
+                        { value: "OWNER", label: "Dono" },
+                      ]
+                    : []),
                 ]}
               />
+            </div>
+            <div className="space-y-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+              <p className="text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500">Celular e conta (opcional)</p>
+              <div className="space-y-1">
+                <label className="field-label">Gmail</label>
+                <input type="email" value={gmail} onChange={(e) => setGmail(e.target.value)} placeholder="pessoa@gmail.com" className="field-input" />
+              </div>
+              <div className="space-y-1">
+                <label className="field-label">Senha do Gmail</label>
+                <PasswordInput value={gmailPassword} onChange={setGmailPassword} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="field-label">Modelo do celular</label>
+                  <input value={phoneModel} onChange={(e) => setPhoneModel(e.target.value)} placeholder="Realme Note 50" className="field-input" />
+                </div>
+                <div className="space-y-1">
+                  <label className="field-label">IMEI</label>
+                  <input value={imei} onChange={(e) => setImei(e.target.value)} inputMode="numeric" maxLength={20} placeholder="15 números" className="field-input" />
+                </div>
+              </div>
             </div>
             {role !== "OWNER" && (
               <div className="space-y-1">
@@ -969,11 +1076,19 @@ export function MembersTable({
         />
       )}
 
+      {drawerAberto && usuarioSelecionado && (
+        <MemberDrawer
+          memberId={usuarioSelecionado.id}
+          name={usuarioSelecionado.user.name}
+          email={usuarioSelecionado.user.email}
+          onClose={() => setDrawerAberto(false)}
+        />
+      )}
+
       {memberToDeactivate && (
-        <ConfirmDialog
-          title={`Desativar ${memberToDeactivate.user.name}?`}
-          description="A pessoa perde acesso imediatamente (sessões ativas são encerradas) e a foto de perfil é apagada. Ela fica na aba de inativos e pode ser reativada depois."
-          confirmLabel="Desativar"
+        <DeactivateMemberDialog
+          memberId={memberToDeactivate.id}
+          memberName={memberToDeactivate.user.name}
           onClose={() => setMemberToDeactivate(null)}
           onConfirm={async () => {
             await setActive(memberToDeactivate.user.id, false);

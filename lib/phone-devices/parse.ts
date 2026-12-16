@@ -1,4 +1,4 @@
-import { CHECK_LABELS, CONDITION_LABELS, STATUS_LABELS, TYPE_LABELS } from "./types";
+import { CHECK_LABELS, CONDITION_LABELS, HOLDER_KIND_LABELS, STATUS_LABELS, TYPE_LABELS } from "./types";
 
 type Result = { data: Record<string, unknown> } | { error: string };
 
@@ -8,22 +8,6 @@ function text(v: unknown): string | null | undefined {
   if (typeof v !== "string") throw new Error("Texto inválido");
   const t = v.trim();
   return t === "" ? null : t.slice(0, 500);
-}
-
-function int(v: unknown): number | null | undefined {
-  if (v === undefined) return undefined;
-  if (v === null || v === "") return null;
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 0 || n > 1000) throw new Error("Número inválido");
-  return n;
-}
-
-function money(v: unknown): number | null | undefined {
-  if (v === undefined) return undefined;
-  if (v === null || v === "") return null;
-  const n = typeof v === "number" ? v : Number(String(v).replace(/\./g, "").replace(",", "."));
-  if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new Error("Valor inválido");
-  return Math.round(n * 100) / 100;
 }
 
 function oneOf<T extends string>(v: unknown, labels: Record<T, string>, nullable = false): T | null | undefined {
@@ -46,6 +30,7 @@ export function parseDeviceBody(body: unknown, partial: boolean): Result {
       status: oneOf(b.status, STATUS_LABELS),
       condition: oneOf(b.condition, CONDITION_LABELS),
       inventoryCheck: oneOf(b.inventoryCheck, CHECK_LABELS, true),
+      holderKind: oneOf(b.holderKind, HOLDER_KIND_LABELS),
       model: text(b.model),
       brand: text(b.brand),
       serial: text(b.serial),
@@ -60,9 +45,6 @@ export function parseDeviceBody(body: unknown, partial: boolean): Result {
       paymentNotes: text(b.paymentNotes),
       context: text(b.context),
       notes: text(b.notes),
-      installmentCount: int(b.installmentCount),
-      installmentsPaid: int(b.installmentsPaid),
-      installmentValue: money(b.installmentValue),
     };
     if (b.deductFromCommission !== undefined) {
       if (typeof b.deductFromCommission !== "boolean") return { error: "Opção inválida" };
@@ -76,13 +58,6 @@ export function parseDeviceBody(body: unknown, partial: boolean): Result {
     for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
     if (!partial && (!data.type || !data.model)) return { error: "Tipo e modelo são obrigatórios" };
     if ("model" in data && data.model === null) return { error: "Modelo é obrigatório" };
-    if (
-      typeof data.installmentCount === "number" &&
-      typeof data.installmentsPaid === "number" &&
-      data.installmentsPaid > data.installmentCount
-    ) {
-      return { error: "Parcelas pagas não pode passar do total" };
-    }
     return { data };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Dados inválidos" };
