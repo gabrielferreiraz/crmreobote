@@ -11,6 +11,7 @@ import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DeactivateMemberDialog } from "./deactivate-member-dialog";
 import { MemberDrawer } from "./member-drawer";
+import { PhoneInput } from "@/components/phone-input";
 import { PasswordInput } from "@/components/password-input";
 import { LoadingDots } from "@/components/loading-dots";
 import { Select } from "@/components/select";
@@ -163,6 +164,7 @@ export function MembersTable({
   const [gmail, setGmail] = useState("");
   const [gmailPassword, setGmailPassword] = useState(defaultPassword);
   const [phoneModel, setPhoneModel] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [imei, setImei] = useState("");
   const [role, setRole] = useState<Member["role"]>("MEMBER");
   const [area, setNewMemberArea] = useState<Member["area"]>("VENDAS");
@@ -295,6 +297,7 @@ export function MembersTable({
         gmail: gmail.trim() || undefined,
         gmailPassword: gmail.trim() && gmailPassword ? gmailPassword : undefined,
         phoneModel: phoneModel.trim() || undefined,
+        phoneNumber: phoneNumber.trim() || undefined,
         imei: imei.trim() || undefined,
         academyRequired: role === "MEMBER" && area === "VENDAS" ? newMemberAcademyRequired : undefined,
       }),
@@ -314,11 +317,13 @@ export function MembersTable({
     setGmail("");
     setGmailPassword(defaultPassword);
     setPhoneModel("");
+    setPhoneNumber("");
     setImei("");
     setRole("MEMBER");
     setNewMemberArea("VENDAS");
     setNewMemberAcademyRequired(true);
     setCreatePassword(defaultPassword);
+    if (data.warning) window.alert(data.warning);
     router.refresh();
   }
 
@@ -1039,6 +1044,12 @@ export function MembersTable({
               <div className="space-y-1">
                 <label className="field-label">Senha do Gmail</label>
                 <PasswordInput value={gmailPassword} onChange={setGmailPassword} />
+              </div>
+              <div className="space-y-1">
+                <PhoneInput label="Número do celular" value={phoneNumber} onChange={setPhoneNumber} />
+                <p className="text-xs text-neutral-400 dark:text-neutral-500">
+                  Se o número já existir e estiver disponível, passa para esta pessoa.
+                </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
