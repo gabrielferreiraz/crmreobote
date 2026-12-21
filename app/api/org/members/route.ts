@@ -9,6 +9,10 @@ import { logAudit } from "@/lib/audit-log";
 import { getClientIp } from "@/lib/rate-limit";
 import { getUserOrganizationIds, EMAIL_BELONGS_TO_OTHER_ORG_MESSAGE } from "@/lib/org-membership-guard";
 import { initialAcademyOnboardingState } from "@/lib/academy-onboarding";
+import { parsePhone } from "@/lib/phone-normalize";
+import { listDevices } from "@/lib/phone-devices/server";
+import { planLine, type LinePlan } from "@/lib/phone-devices/line-transfer";
+import { effectiveStatus, STATUS_LABELS, type DeviceRow } from "@/lib/phone-devices/types";
 import { encryptCredential } from "@/lib/security/credential-crypto";
 import { enqueueWebhookEvent, buildMemberWebhookPayload } from "@/lib/webhooks/enqueue";
 
@@ -42,7 +46,7 @@ export async function POST(req: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
-  const { name, email, role, area, password, academyRequired, gmail, gmailPassword, phoneModel, imei } = body as {
+  const { name, email, role, area, password, academyRequired, gmail, gmailPassword, phoneModel, phoneNumber, imei } = body as {
     name?: string;
     email?: string;
     role?: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
@@ -53,6 +57,8 @@ export async function POST(req: Request) {
     gmail?: string;
     gmailPassword?: string;
     phoneModel?: string;
+    /** Se já estiver num aparelho disponível, passa para a pessoa criada (ver lib/phone-devices/line-transfer.ts). */
+    phoneNumber?: string;
     imei?: string;
   };
 
@@ -86,7 +92,7 @@ export async function POST(req: Request) {
 
   const normalizedEmail = email.trim().toLowerCase();
 
-  for (const v of [gmail, gmailPassword, phoneModel, imei]) {
+  for (const v of [gmail, gmailPassword, phoneModel, phoneNumber, imei]) {
     if (v !== undefined && typeof v !== "string") return NextResponse.json({ error: "Dados do celular inválidos" }, { status: 400 });
   }
   const gmailValue = gmail?.trim().toLowerCase() || null;
@@ -102,6 +108,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Informe o modelo do celular junto com o IMEI" }, { status: 400 });
   }
 
+  const parsedNumber = parsePhone(phoneNumber, "phone");
+  if (!parsedNumber.ok) return NextResponse.json({ error: parsedNumber.message }, { status: 400 });
+  if (parsedNumber.phone?.kind === "OTHER") {
+    return NextResponse.json({ error: "Número do celular inválido. Informe com DDD." }, { status: 400 });
+  }
+  const numberValue = parsedNumber.phone;
+
   // Cifra antes de criar qualquer coisa: sem a chave no servidor, o cadastro nem começa.
   if (gmailPassword && gmailPassword.length > 200) {
     return NextResponse.json({ error: "Senha do Gmail longa demais" }, { status: 400 });
@@ -116,10 +129,30 @@ export async function POST(req: Request) {
   }
 
   return runWithTenant(access.organizationId, async () => {
+    // Também antes de criar qualquer coisa: número em uso barra o cadastro inteiro.
+    let linePlan: LinePlan<DeviceRow> | null = null;
+    if (numberValue) {
+      linePlan = planLine(await listDevices(access.organizationId), numberValue.normalized, phoneModelValue, imeiValue);
+      if (linePlan.kind === "BLOCKED") {
+        const d = linePlan.device;
+        const holder = d.holder ? `${d.holder.name}${d.holder.active ? "" : " (inativo)"}` : d.holderName;
+        return NextResponse.json(
+          { error: `Esse número não está disponível: ${d.model}, ${STATUS_LABELS[effectiveStatus(d)]}${holder ? `, com ${holder}` : ""}. Libere em Celulares e Tablets antes.` },
+          { status: 409 },
+        );
+      }
+      if (linePlan.kind === "NEW" && !phoneModelValue) {
+        return NextResponse.json({ error: "Esse número ainda não está cadastrado. Informe também o modelo do celular." }, { status: 400 });
+      }
+    }
     // Antes de criar qualquer coisa: IMEI repetido derrubaria o cadastro do celular com o usuário já criado.
     if (imeiValue) {
       const dup = await prisma.phoneDevice.findFirst({
-        where: { organizationId: access.organizationId, OR: [{ imei1: imeiValue }, { imei2: imeiValue }] },
+        where: {
+          organizationId: access.organizationId,
+          OR: [{ imei1: imeiValue }, { imei2: imeiValue }],
+          ...(linePlan?.kind === "ASSIGN" ? { id: { not: linePlan.device.id } } : {}),
+        },
         select: { id: true },
       });
       if (dup) return NextResponse.json({ error: "Esse IMEI já está cadastrado em outro aparelho" }, { status: 409 });
@@ -181,13 +214,39 @@ export async function POST(req: Request) {
       include: { user: { select: { id: true, name: true, email: true, image: true } } },
     });
 
-    if (phoneModelValue) {
+    let warning: string | undefined;
+    // As condições do `where` repetem a checagem: se o aparelho mudou de mãos nesse meio-tempo, não tira de ninguém.
+    if (linePlan?.kind === "ASSIGN") {
+      const { device, fillImei } = linePlan;
+      const { count } = await prisma.phoneDevice.updateMany({
+        where: { id: device.id, organizationId: access.organizationId, status: device.status, holderMemberId: null, holderName: null },
+        data: {
+          status: "EM_USO",
+          holderKind: "COLABORADOR",
+          holderMemberId: membership.id,
+          deliveredAt: null, // a data gravada era da entrega ao responsável anterior
+          ...(fillImei ? { imei1: imeiValue } : {}),
+        },
+      });
+      if (count === 0) warning = "Usuário criado, mas o aparelho desse número deixou de estar disponível. Confira em Celulares e Tablets.";
+    } else if (phoneModelValue) {
+      let line = numberValue?.display ?? null;
+      if (linePlan?.kind === "MOVE") {
+        const { device, field, value } = linePlan;
+        const { count } = await prisma.phoneDevice.updateMany({
+          where: { id: device.id, organizationId: access.organizationId, status: device.status, holderMemberId: null, holderName: null, [field]: value },
+          data: { [field]: null },
+        });
+        line = count > 0 ? value : null;
+        if (count === 0) warning = "Usuário criado, mas o número deixou de estar disponível e não foi passado. Confira em Celulares e Tablets.";
+      }
       await prisma.phoneDevice.create({
         data: {
           organizationId: access.organizationId,
           type: "CELULAR",
           model: phoneModelValue,
           imei1: imeiValue,
+          line1: line,
           status: "EM_USO",
           holderMemberId: membership.id,
         },
@@ -207,7 +266,7 @@ export async function POST(req: Request) {
       targetType: "User",
       targetId: user.id,
       targetLabel: membership.user.name,
-      detail: `${membership.user.name} (${membership.user.email}) · papel ${role} · área ${membershipArea}${phoneModelValue ? ` · celular ${phoneModelValue}` : ""}${gmailValue ? " · Gmail cadastrado" : ""}`,
+      detail: `${membership.user.name} (${membership.user.email}) · papel ${role} · área ${membershipArea}${phoneModelValue ? ` · celular ${phoneModelValue}` : ""}${numberValue && !warning ? ` · número ${numberValue.display}` : ""}${gmailValue ? " · Gmail cadastrado" : ""}`,
       ip: getClientIp(req),
     });
 
@@ -221,6 +280,6 @@ export async function POST(req: Request) {
       .then((payload) => enqueueWebhookEvent(access.organizationId, "member.created", payload))
       .catch((err) => console.error("[webhooks] falha ao enfileirar member.created", err));
 
-    return NextResponse.json({ membership }, { status: 201 });
+    return NextResponse.json({ membership, warning }, { status: 201 });
   });
 }

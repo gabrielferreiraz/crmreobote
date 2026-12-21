@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, KeyRound, MoreVertical, Pencil, Plus, Search, Smartphone, Tablet, Trash2, UserX } from "lucide-react";
+import { CardSim, ChevronDown, KeyRound, MoreVertical, Pencil, Plus, Search, Smartphone, Tablet, Trash2, UserX } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SectionCard } from "@/components/section-card";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/phone-devices/types";
 import { CredentialsSection } from "./credentials-section";
 import { EmployeesPhones } from "./employees-phones";
+import { ChipsSection, listChips } from "./chips-section";
 
 const STATUS_STYLE: Record<DeviceStatusValue, string> = {
   DISPONIVEL: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
@@ -65,12 +66,14 @@ function Field({ label, children, className = "" }: { label: string; children: R
 
 
 function Holder({ d }: { d: DeviceRow }) {
+  // Titular inativo aparece só em "Consultores inativos"; aqui ficam o aparelho, a linha e o status.
+  if (d.holder && !d.holder.active) return <span className="text-neutral-400">—</span>;
   if (d.holder) {
     return (
       <div className="min-w-0">
         <p className="truncate font-medium text-neutral-900 dark:text-neutral-100">{d.holder.name}</p>
         <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{d.holder.email}</p>
-        <p className="text-xs text-neutral-400">{AREA_LABELS[d.holder.area]}{!d.holder.active && " · inativo"}</p>
+        <p className="text-xs text-neutral-400">{AREA_LABELS[d.holder.area]}</p>
       </div>
     );
   }
@@ -253,11 +256,12 @@ function groupByModel(list: DeviceRow[]): [string, DeviceRow[]][] {
   return [...map].sort(([a], [b]) => a.localeCompare(b, "pt-BR", { numeric: true }));
 }
 
-type SectionKey = "TABLETS" | "CELULARES" | "CREDENCIAIS" | "INATIVOS";
+type SectionKey = "TABLETS" | "CELULARES" | "CHIPS" | "CREDENCIAIS" | "INATIVOS";
 
 const SECTIONS: { key: SectionKey; label: string; icon: typeof Tablet; count: (d: DeviceRow[], c: CredentialRow[], m: MemberOption[]) => number | null }[] = [
   { key: "TABLETS", label: "Tablets", icon: Tablet, count: (d) => d.filter((x) => x.type === "TABLET").length },
   { key: "CELULARES", label: "Celulares", icon: Smartphone, count: (d) => d.filter((x) => x.type === "CELULAR").length },
+  { key: "CHIPS", label: "Chips", icon: CardSim, count: (d) => listChips(d).length },
   { key: "CREDENCIAIS", label: "Credenciais", icon: KeyRound, count: (_d, c) => c.length },
   { key: "INATIVOS", label: "Consultores inativos", icon: UserX, count: (_d, _c, m) => m.filter((x) => !x.active).length },
 ];
@@ -439,6 +443,7 @@ export function DevicesView({ devices, members, credentials, inactiveDevices }: 
               <EmployeesPhones devices={employeePhones} onEdit={openEdit} />
             </div>
           )}
+          {section === "CHIPS" && <ChipsSection devices={devices} search={search} />}
           {section === "CREDENCIAIS" && <CredentialsSection credentials={activeCredentials} members={members} search={search} />}
           {section === "INATIVOS" && <InactiveConsultantsSection members={members} devices={inactiveDevices} credentials={credentials} search={search} />}
         </div>
