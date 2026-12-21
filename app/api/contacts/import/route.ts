@@ -8,7 +8,7 @@ import { linkOrphanThreadsForOrganization } from "@/lib/whatsapp/threads";
 import { rateLimitOrResponse, getClientIp } from "@/lib/rate-limit";
 import { parseValueMappings, resolveImportPlan, type ImportColumnField, type ValueMappings } from "@/lib/contacts/import-resolve";
 import { loadContactImportContext } from "@/lib/contacts/import-context";
-import { getDealScope } from "@/lib/team-scope";
+import { getDealScope, contactUpdateEligible } from "@/lib/team-scope";
 import { sanitizeCell } from "@/lib/csv-sanitize";
 import { logAudit } from "@/lib/audit-log";
 import { readFormData, bodyErrorResponse, BODY_LIMITS } from "@/lib/read-body";
@@ -260,11 +260,9 @@ export async function POST(req: Request) {
         if (r.existingContact) existingById.set(r.existingContact.id, r.existingContact);
       }
       const isEligible = (id: string): boolean => {
-        if (scope.type === "all") return true;
         const existing = existingById.get(id);
         if (!existing) return false;
-        if (existing.responsavelId && scope.ownerIds.includes(existing.responsavelId)) return true;
-        return !existing.responsavelId || !existing.responsavelActive;
+        return contactUpdateEligible(scope, existing);
       };
       const eligibleUpdates = contactUpdates.filter((u) => isEligible(u.id));
 

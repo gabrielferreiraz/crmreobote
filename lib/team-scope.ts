@@ -128,6 +128,32 @@ export function contactScopeWhere(scope: DealScope) {
 }
 
 /**
+ * Decide se um contato que JÁ EXISTE pode receber dado cadastral novo (cargo,
+ * origem, empresa, e-mail, endereço, tag) escrito em LOTE pela importação de
+ * planilha (ver POST /api/contacts/import) — mesmo escopo por hierarquia que
+ * o resto do Pipeline/Agenda já usa, nunca o que a PRÓPRIA planilha diz ser o
+ * responsável (`responsavel` da linha nunca decide isto — só o
+ * `responsavelId` já salvo no CRM). Contato sem responsável, ou cujo
+ * responsável saiu da empresa, está "liberado" (mesma regra de quem pode
+ * assumir direto na prévia, ver canClaim em contact-import-dialog.tsx).
+ *
+ * Pedido explícito (12/2026): a prévia prometia "atualizar N contatos" sem
+ * aplicar esta regra, e só depois de importar a pessoa descobria que parte
+ * não entrou por ser lead de outro consultor — gerava a mesma conta duas
+ * vezes com resultado diferente. A prévia (`GET`-like preview route) e o
+ * commit (`POST /api/contacts/import`) agora chamam esta MESMA função, pra
+ * nunca mais divergirem sobre qual linha vai atualizar de verdade.
+ */
+export function contactUpdateEligible(
+  scope: DealScope,
+  existing: { responsavelId: string | null; responsavelActive: boolean },
+): boolean {
+  if (scope.type === "all") return true;
+  if (existing.responsavelId && scope.ownerIds.includes(existing.responsavelId)) return true;
+  return !existing.responsavelId || !existing.responsavelActive;
+}
+
+/**
  * Mesma ideia de scopeWhere, mas pra Campaign (campo é createdById, não
  * ownerId — uma campanha "pertence" a quem criou OU a quem está com o
  * WhatsApp conectado que ela usa, ver o segundo ramo abaixo). Achado em produção: TODA rota de campanha (lista, detalhe,

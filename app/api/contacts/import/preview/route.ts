@@ -5,6 +5,7 @@ import { runWithTenant } from "@/lib/tenant-context";
 import { rateLimitOrResponse } from "@/lib/rate-limit";
 import { resolveImportPlan, type ContactImportField } from "@/lib/contacts/import-resolve";
 import { loadContactImportContext } from "@/lib/contacts/import-context";
+import { getDealScope, contactUpdateEligible } from "@/lib/team-scope";
 import { readFormData, bodyErrorResponse, BODY_LIMITS } from "@/lib/read-body";
 import { MAX_CONTACT_IMPORT_FILE_SIZE_BYTES, MAX_CONTACT_IMPORT_ROWS } from "@/lib/contacts/import-limits";
 
@@ -33,8 +34,8 @@ function columnSamples(dataRows: string[][], index: number): string[] {
 }
 
 export async function POST(req: Request) {
-  const { organizationId } = await requireSession();
-  if (!organizationId) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const { organizationId, userId, session } = await requireSession();
+  if (!organizationId || !userId) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 
   const rateLimited = rateLimitOrResponse(`contact-import-preview:${organizationId}`, PREVIEW_LIMIT, 60 * 60_000);
   if (rateLimited) return rateLimited;
@@ -126,6 +127,24 @@ export async function POST(req: Request) {
       duplicateRows.push(r);
     }
 
+    // Mesma regra do commit (ver isEligible em POST /api/contacts/import):
+    // sem isto, a prévia prometia "atualizar N contatos" pra TODO duplicado
+    // com dado divergente, mesmo os que são lead de outro consultor e o
+    // servidor ia recusar na hora de gravar — só aparecia depois, como
+    // "N não foram atualizados" no resultado final. `canAutoUpdate` deixa a
+    // tela avisar ANTES de importar, linha por linha.
+    const scope = await getDealScope(organizationId, userId, session?.user.role);
+    const duplicateRowsWithEligibility = duplicateRows.map((r) => ({
+      ...r,
+      existingContact: r.existingContact
+        ? { ...r.existingContact, canAutoUpdate: contactUpdateEligible(scope, r.existingContact) }
+        : r.existingContact,
+    }));
+    const hasFieldUpdate = (r: (typeof duplicateRowsWithEligibility)[number]) =>
+      !!r.existingContact &&
+      (r.existingContact.divergentFields.length > 0 || r.existingContact.tagsToAdd.length > 0 || r.existingContact.customFieldChanges.length > 0);
+    const contactsToUpdateBlocked = duplicateRowsWithEligibility.filter((r) => hasFieldUpdate(r) && !r.existingContact!.canAutoUpdate).length;
+
     return NextResponse.json({
       rawHeaderRow,
       // Até 3 valores de exemplo por coluna — na tela de colunas, ver o
@@ -138,8 +157,12 @@ export async function POST(req: Request) {
       pendingValues: plan.pendingValues,
       rows: includeAllRows ? plan.rows : plan.rows.slice(0, PREVIEW_ROWS_SHOWN),
       rowsShown: includeAllRows ? plan.rows.length : Math.min(PREVIEW_ROWS_SHOWN, plan.rows.length),
-      duplicateRows: duplicateRows.slice(0, MAX_DUPLICATE_ROWS_SHOWN),
+      duplicateRows: duplicateRowsWithEligibility.slice(0, MAX_DUPLICATE_ROWS_SHOWN),
       duplicateRowsTruncated: duplicateRows.length > MAX_DUPLICATE_ROWS_SHOWN,
+      // Dos `summary.contactsToUpdate`, quantos NÃO vão atualizar sozinhos
+      // porque o contato é de outro consultor (mesma regra do commit) — a
+      // tela usa isto pra nunca prometer mais do que vai de fato acontecer.
+      contactsToUpdateBlocked,
     });
   });
 }

@@ -1,16 +1,18 @@
 /**
  * Importação de contatos — contato já existente ganha dado novo (cargo,
  * origem, tag…), mas nunca o nome; "liberado" (sem responsável / responsável
- * inativo) é decidido pela ROTA (ver app/api/contacts/import/route.ts), aqui
- * só o motor puro (lib/contacts/import-resolve.ts): o que diverge, e quais
- * tags a planilha traz que o contato ainda não tem.
+ * inativo) é decidido pela MESMA regra que a prévia e o commit compartilham
+ * (contactUpdateEligible, ver lib/team-scope.ts) — aqui testado junto do
+ * motor puro de resolução (lib/contacts/import-resolve.ts): o que diverge, e
+ * quais tags a planilha traz que o contato ainda não tem.
  *
- *   node --experimental-strip-types --test scripts/test-contacts-import-resolve.ts
+ *   node --experimental-transform-types --import ./scripts/alias-loader.mjs --test scripts/test-contacts-import-resolve.ts
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveImportPlan, customFieldColumnKey, type ExistingContactInput, type MemberInput } from "../lib/contacts/import-resolve.ts";
 import type { CustomFieldDefinitionLike } from "../lib/custom-fields.ts";
+import { contactUpdateEligible, type DealScope } from "../lib/team-scope.ts";
 
 const members: MemberInput[] = [{ userId: "u1", name: "Fulano", email: "fulano@x.com" }];
 
@@ -149,4 +151,30 @@ test("contato existente: campo personalizado IGUAL ao que já estava não entra 
 
 test("customFieldColumnKey gera chave estável por id de definição", () => {
   assert.equal(customFieldColumnKey("cf1"), "custom:cf1");
+});
+
+// ─── contactUpdateEligible (mesma regra na prévia e no commit, ver
+// GET /api/contacts/import/preview e POST /api/contacts/import) ───────────
+
+const ALL: DealScope = { type: "all" };
+const scopeOf = (...ownerIds: string[]): DealScope => ({ type: "owners", ownerIds });
+
+test("Dono (scope 'all') sempre pode atualizar, seja quem for o responsável", () => {
+  assert.equal(contactUpdateEligible(ALL, { responsavelId: "outro", responsavelActive: true }), true);
+});
+
+test("contato sem responsável está liberado pra qualquer um atualizar", () => {
+  assert.equal(contactUpdateEligible(scopeOf("eu"), { responsavelId: null, responsavelActive: false }), true);
+});
+
+test("responsável que saiu da empresa (inativo) libera o contato mesmo fora do escopo", () => {
+  assert.equal(contactUpdateEligible(scopeOf("eu"), { responsavelId: "saiu", responsavelActive: false }), true);
+});
+
+test("responsável ATIVO dentro do escopo de quem importa pode atualizar", () => {
+  assert.equal(contactUpdateEligible(scopeOf("eu", "colega-da-equipe"), { responsavelId: "colega-da-equipe", responsavelActive: true }), true);
+});
+
+test("responsável ATIVO de outro consultor, fora do escopo, bloqueia — mesmo não sendo o próprio importador", () => {
+  assert.equal(contactUpdateEligible(scopeOf("eu"), { responsavelId: "outro-consultor", responsavelActive: true }), false);
 });

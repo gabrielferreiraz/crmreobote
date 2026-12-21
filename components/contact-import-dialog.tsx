@@ -25,7 +25,16 @@ import type {
   ValueMappings,
 } from "@/lib/contacts/import-resolve";
 
-type DuplicateRow = ResolvedRow & { existingContact: ExistingContactMatch };
+type DuplicateRow = ResolvedRow & {
+  existingContact: ExistingContactMatch & {
+    /** Mesma regra do commit (ver contactUpdateEligible em lib/team-scope.ts):
+     * false = este contato é de outro consultor — a importação NÃO vai
+     * aplicar os campos divergentes sozinha, mesmo que a planilha traga dado
+     * diferente. Só "Atualizar contato" manual (se a pessoa tiver permissão,
+     * igual a abrir a ficha e editar) ou assumir/pedir o lead primeiro. */
+    canAutoUpdate: boolean;
+  };
+};
 type PreviewResponse = {
   rawHeaderRow: string[];
   columnSamples: string[][];
@@ -37,6 +46,9 @@ type PreviewResponse = {
   rowsShown: number;
   duplicateRows: DuplicateRow[];
   duplicateRowsTruncated: boolean;
+  /** Dos `summary.contactsToUpdate`, quantos NÃO vão atualizar sozinhos ao
+   * importar — ver canAutoUpdate acima. */
+  contactsToUpdateBlocked: number;
 };
 type ImportResult = ImportPlanSummary & {
   total: number;
@@ -468,7 +480,11 @@ export function ContactImportDialog({
     // (bug relatado: planilha só com atualização de tags, toCreate = 0, o
     // botão "Nada para importar" ficava desabilitado e travava a atualização
     // inteira, mesmo com 225 contatos prontos pra receber tag nova).
-    const hasUpdates = s.contactsToUpdate > 0;
+    // Só os que a importação de fato vai aplicar sozinha (ver canAutoUpdate) —
+    // os de outro consultor não contam aqui, senão o botão prometeria
+    // "atualizar N" sabendo que parte nunca vai acontecer automaticamente.
+    const eligibleToUpdate = Math.max(0, s.contactsToUpdate - preview.contactsToUpdateBlocked);
+    const hasUpdates = eligibleToUpdate > 0;
     const unanswered = preview.pendingValues.filter((p) => p.blocking && answerFor(p) === undefined);
     const responsavelColumnMapped = preview.columns.some((c) => c.field === "responsavel" && fieldIndex(c) >= 0);
 
@@ -482,7 +498,10 @@ export function ContactImportDialog({
         <p className="mt-5 text-2xl font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">
           {toCreate === 0 ? "Nenhum contato novo" : plural(toCreate, "contato novo", "contatos novos")}
         </p>
-        <SummaryList items={summaryItems(s, s.skippedNoJobTitle - rescuedByJobTitle, false)} className="mt-3" />
+        <SummaryList
+          items={summaryItems(s, s.skippedNoJobTitle - rescuedByJobTitle, false, undefined, preview.contactsToUpdateBlocked)}
+          className="mt-3"
+        />
 
         {preview.pendingValues.length > 0 && (
           <section className="mt-6">
@@ -656,9 +675,9 @@ export function ContactImportDialog({
                   : toCreate === 0 && !hasUpdates
                     ? "Nada para importar"
                     : toCreate === 0
-                      ? `Atualizar ${plural(s.contactsToUpdate, "contato", "contatos")}`
+                      ? `Atualizar ${plural(eligibleToUpdate, "contato", "contatos")}`
                       : hasUpdates
-                        ? `Importar ${toCreate} e atualizar ${s.contactsToUpdate}`
+                        ? `Importar ${toCreate} e atualizar ${eligibleToUpdate}`
                         : `Importar ${plural(toCreate, "contato", "contatos")}`}
             </button>
           </div>
@@ -815,6 +834,11 @@ function summaryItems(
   updatedExisting?: number,
   blocked?: number,
 ): SummaryItem[] {
+  // Pré-importação, `blocked` já vem calculado pela prévia (canAutoUpdate por
+  // linha — ver contactsToUpdateBlocked em GET /api/contacts/import/preview),
+  // então o número "serão atualizados" aqui já é o que vai acontecer de
+  // verdade, nunca uma promessa otimista que o commit depois desmente.
+  const eligibleToUpdate = final ? (updatedExisting ?? 0) : Math.max(0, s.contactsToUpdate - (blocked ?? 0));
   return [
     { count: s.duplicateContacts, text: "já existem no CRM (mesmo telefone ou WhatsApp)" },
     // Contato existente que ganha dado novo da planilha (cargo, origem,
@@ -822,17 +846,23 @@ function summaryItems(
     // "Atualizar contato" por linha. No fim mostra o que o servidor DE FATO
     // aplicou (updatedExisting), não o que estava planejado.
     {
-      count: final ? (updatedExisting ?? 0) : s.contactsToUpdate,
-      text: final
-        ? "desses, foram atualizados com os dados da planilha"
-        : "desses, serão atualizados com os dados da planilha",
+      count: eligibleToUpdate,
+      text: final ? "desses, foram atualizados com os dados da planilha" : "desses, serão atualizados automaticamente com os dados da planilha",
     },
-    // Só no fim: divergência que existia mas não pôde ser aplicada porque o
-    // contato é de outro consultor (ver updateBlocked em POST
-    // /api/contacts/import). Em âmbar — não é falha, mas a pessoa precisa
-    // saber que aqueles ficaram como estavam.
-    ...(final && (blocked ?? 0) > 0
-      ? [{ count: blocked!, text: "não foram atualizados — contato de outro consultor", warn: true }]
+    // Contato de outro consultor: a planilha trouxe dado diferente, mas a
+    // importação NUNCA aplica sozinha (ver contactUpdateEligible em
+    // lib/team-scope.ts) — mostrado JÁ na revisão, não só depois de importar,
+    // pra nunca prometer uma atualização que não vai acontecer.
+    ...((blocked ?? 0) > 0
+      ? [
+          {
+            count: blocked!,
+            text: final
+              ? "não foram atualizados — contato de outro consultor"
+              : "são de outro consultor — não serão atualizados automaticamente",
+            warn: true,
+          },
+        ]
       : []),
     { count: skippedNoJobTitle, text: final ? "sem cargo — ignoradas" : "esperando cargo ou fora da importação" },
     { count: s.skippedInvalidPhone, text: "com telefone inválido — ignoradas" },
@@ -936,6 +966,11 @@ function DuplicateTableRow({
       {(hasFieldUpdate || c.tagsToAdd.length > 0) && (
         <tr>
           <td colSpan={4} className="pb-2 text-xs text-neutral-500 dark:text-neutral-400">
+            {hasFieldUpdate && !c.canAutoUpdate && (
+              <span className="mr-1 inline-flex items-center rounded-full bg-amber-50 px-1.5 py-0.5 font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+                Contato de outro consultor — não atualiza sozinho
+              </span>
+            )}
             {hasFieldUpdate && (
               <>
                 <span>Na planilha está diferente: </span>
