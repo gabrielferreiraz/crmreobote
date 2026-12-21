@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PHONE_MODELS, canonicalModel } from "@/lib/phone-devices/models";
 import { useRouter } from "next/navigation";
 import { CardSim, ChevronDown, KeyRound, MoreVertical, Pencil, Plus, Search, Smartphone, Tablet, Trash2, UserX } from "lucide-react";
 import { Modal } from "@/components/modal";
@@ -221,7 +222,7 @@ function CollaboratorsPhones({ phones, allPhones, onEdit, onDelete }: { phones: 
       {phones.length === 0 ? (
         <DeviceSection kind="CELULAR" devices={[]} total={allPhones.length} onEdit={onEdit} onDelete={onDelete} />
       ) : groupByModel(phones).map(([model, list]) => isCountOnly(list) ? (
-        <ModelCountCard key={model} model={model} devices={list} />
+        <ModelCountCard key={model} model={model} devices={list} onRemove={onDelete} />
       ) : (
         <DeviceSection key={model} kind="CELULAR" title={model} devices={list} total={allPhones.filter((d) => d.model.trim() === model).length} onEdit={onEdit} onDelete={onDelete} />
       ))}
@@ -235,12 +236,23 @@ function isCountOnly(list: DeviceRow[]): boolean {
 }
 
 /** Cartão só com a quantidade (e, se houver, com quem estão). Mesmo SectionCard dos outros. */
-function ModelCountCard({ model, devices }: { model: string; devices: DeviceRow[] }) {
+function ModelCountCard({ model, devices, onRemove }: { model: string; devices: DeviceRow[]; onRemove: (d: DeviceRow) => void }) {
+  // Retira uma unidade sem dono (a de quem está com alguém só sai pela ficha da pessoa).
+  const removable = devices.find((d) => !d.holderMemberId && !d.holderName);
   return (
     <SectionCard icon={Smartphone} title={model} count={devices.length}>
       <div className="flex items-baseline gap-2 p-6">
         <span className="text-3xl font-semibold text-neutral-900 dark:text-neutral-100">{devices.length}</span>
         <span className="text-sm text-neutral-500 dark:text-neutral-400">{devices.length === 1 ? "celular" : "celulares"}</span>
+        <button
+          type="button"
+          disabled={!removable}
+          onClick={() => removable && onRemove(removable)}
+          className="icon-btn-labeled ml-auto hover:text-red-600 disabled:opacity-40 dark:hover:text-red-400"
+          title={removable ? "Retirar 1 celular deste modelo" : "Todos estão com alguém — remova pela ficha da pessoa"}
+        >
+          <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Retirar 1
+        </button>
       </div>
     </SectionCard>
   );
@@ -460,7 +472,10 @@ export function DevicesView({ devices, members, credentials, inactiveDevices }: 
                 </select>
               </Field>
               <Field label="Modelo *" className="col-span-1 sm:col-span-2">
-                <input required className="field-input" value={form.model} onChange={(e) => set("model", e.target.value)} placeholder="Ex.: Realme Note 50" />
+                <input required className="field-input" list="phone-models" value={form.model} onChange={(e) => set("model", e.target.value)} onBlur={() => set("model", canonicalModel(form.model))} placeholder="Escolha ou digite" />
+                <datalist id="phone-models">
+                  {PHONE_MODELS.map((m) => <option key={m} value={m} />)}
+                </datalist>
               </Field>
               <Field label="IMEI" className="sm:col-span-2"><input className="field-input" value={form.imei1 || form.imei2} onChange={(e) => (form.imei1 || !form.imei2 ? set("imei1", e.target.value) : set("imei2", e.target.value))} /></Field>
               <Field label="Linha" className="sm:col-span-4"><input className="field-input" value={form.line1} onChange={(e) => set("line1", e.target.value)} /></Field>

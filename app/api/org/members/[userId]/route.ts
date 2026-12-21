@@ -31,11 +31,20 @@ export async function PATCH(
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
-  // Fora o Dono, só o RH passa daqui, e só pra ativar/inativar: o corpo precisa ter APENAS "active".
+  // Fora o Dono, só o RH passa daqui, e só pra ativar/inativar e corrigir nome/nascimento.
+  // E-mail (= login), papel, área etc. continuam só do Dono.
   const asRh = access.role !== "OWNER";
   if (asRh) {
-    const onlyActive = Object.keys(body).length === 1 && typeof (body as { active?: unknown }).active === "boolean";
-    if (!onlyActive || (await getCurrentMembership())?.area !== "RECURSOS_HUMANOS") {
+    const RH_KEYS = ["active", "name", "birthDate"];
+    const keys = Object.keys(body);
+    const b = body as { active?: unknown; name?: unknown; birthDate?: unknown };
+    const allowed =
+      keys.length > 0 &&
+      keys.every((k) => RH_KEYS.includes(k)) &&
+      (b.active === undefined || typeof b.active === "boolean") &&
+      (b.name === undefined || typeof b.name === "string") &&
+      (b.birthDate === undefined || b.birthDate === null || typeof b.birthDate === "string");
+    if (!allowed || (await getCurrentMembership())?.area !== "RECURSOS_HUMANOS") {
       return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
     }
   }
@@ -141,7 +150,7 @@ export async function PATCH(
     });
     if (!membership) return NextResponse.json({ error: "Membro não encontrado" }, { status: 404 });
     if (asRh && membership.role === "OWNER") {
-      return NextResponse.json({ error: "Só um Dono pode ativar ou inativar outro Dono" }, { status: 403 });
+      return NextResponse.json({ error: "Só um Dono pode alterar outro Dono" }, { status: 403 });
     }
 
     // Nome, e-mail (= login) e nascimento vivem em User, que é GLOBAL — só o

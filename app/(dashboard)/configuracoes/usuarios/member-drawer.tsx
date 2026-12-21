@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, Smartphone, Tablet, X } from "lucide-react";
+import { Check, Eye, EyeOff, Pencil, Smartphone, Tablet, X } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { STATUS_LABELS, effectiveStatus, type CredentialRow, type DeviceRow } from "@/lib/phone-devices/types";
 
@@ -15,6 +15,9 @@ export function MemberDrawer({ memberId, name, email, onClose }: { memberId: str
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,6 +48,42 @@ export function MemberDrawer({ memberId, name, email, onClose }: { memberId: str
     }
     setRevealed((r) => ({ ...r, [id]: body.password }));
     setTimeout(() => hide(id), REVEAL_MS);
+  }
+
+  function startEdit(id: string) {
+    setError(null);
+    setNewPassword("");
+    setEditingId(id);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setNewPassword("");
+  }
+
+  async function savePassword(id: string) {
+    if (!newPassword || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/member-credentials/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(body.error ?? "Não foi possível salvar a senha.");
+        return;
+      }
+      setData((d) => (d ? { ...d, credentials: d.credentials.map((c) => (c.id === id ? (body.credential as CredentialRow) : c)) } : d));
+      hide(id);
+      cancelEdit();
+    } catch {
+      setError("Não foi possível salvar a senha.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -95,21 +134,51 @@ export function MemberDrawer({ memberId, name, email, onClose }: { memberId: str
               <div key={c.id} className="rounded-lg bg-neutral-50 px-3 py-2 text-sm dark:bg-white/[0.04]">
                 <p className="text-xs font-semibold text-neutral-500 uppercase dark:text-neutral-400">{c.system}</p>
                 <p className="break-all text-neutral-800 dark:text-neutral-200">{c.username}</p>
-                <div className="mt-1 flex items-center gap-2">
-                  <code className="min-w-0 flex-1 truncate text-xs text-neutral-700 dark:text-neutral-300">
-                    {c.hasPassword ? (revealed[c.id] ?? "••••••••••") : "sem senha"}
-                  </code>
-                  {c.hasPassword && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={revealed[c.id] === undefined ? `Mostrar senha de ${c.system}` : `Ocultar senha de ${c.system}`}
-                      onClick={() => (revealed[c.id] === undefined ? reveal(c.id) : hide(c.id))}
-                    >
-                      {revealed[c.id] === undefined ? <Eye className="h-3.5 w-3.5" strokeWidth={2} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />}
+                {editingId === c.id ? (
+                  <form
+                    className="mt-1 flex items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void savePassword(c.id);
+                    }}
+                  >
+                    <input
+                      type="password"
+                      autoFocus
+                      autoComplete="new-password"
+                      className="input min-w-0 flex-1 text-xs"
+                      placeholder="Nova senha"
+                      maxLength={200}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <button type="submit" className="icon-btn" aria-label={`Salvar senha de ${c.system}`} disabled={!newPassword || saving}>
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
                     </button>
-                  )}
-                </div>
+                    <button type="button" className="icon-btn" aria-label="Cancelar" onClick={cancelEdit}>
+                      <X className="h-3.5 w-3.5" strokeWidth={2} />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="mt-1 flex items-center gap-2">
+                    <code className="min-w-0 flex-1 truncate text-xs text-neutral-700 dark:text-neutral-300">
+                      {c.hasPassword ? (revealed[c.id] ?? "••••••••••") : "sem senha"}
+                    </code>
+                    {c.hasPassword && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={revealed[c.id] === undefined ? `Mostrar senha de ${c.system}` : `Ocultar senha de ${c.system}`}
+                        onClick={() => (revealed[c.id] === undefined ? reveal(c.id) : hide(c.id))}
+                      >
+                        {revealed[c.id] === undefined ? <Eye className="h-3.5 w-3.5" strokeWidth={2} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />}
+                      </button>
+                    )}
+                    <button type="button" className="icon-btn" aria-label={`Alterar senha de ${c.system}`} onClick={() => startEdit(c.id)}>
+                      <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </section>
