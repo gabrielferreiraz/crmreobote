@@ -124,7 +124,15 @@ export async function wonValueByPerson(args: {
   return totals;
 }
 
-export type WonAdjustment = { count: number; value: number; grossValue: number };
+export type WonAdjustment = {
+  count: number;
+  value: number;
+  grossValue: number;
+  /** Vendas divididas de que a pessoa participa (como principal ou co-responsável). */
+  splitCount: number;
+  /** Soma da PARTE dela nessas vendas. */
+  splitValue: number;
+};
 
 /**
  * Ajuste a somar em "ganho por responsável principal" (Relatórios) pra a venda
@@ -146,11 +154,13 @@ export async function wonSplitAdjustments(args: {
 
   const inScope = (userId: string) => scope.type === "all" || scope.ownerIds.includes(userId);
   const add = (userId: string, delta: Partial<WonAdjustment>) => {
-    const current = adjustments.get(userId) ?? { count: 0, value: 0, grossValue: 0 };
+    const current = adjustments.get(userId) ?? { count: 0, value: 0, grossValue: 0, splitCount: 0, splitValue: 0 };
     adjustments.set(userId, {
       count: current.count + (delta.count ?? 0),
       value: current.value + (delta.value ?? 0),
       grossValue: current.grossValue + (delta.grossValue ?? 0),
+      splitCount: current.splitCount + (delta.splitCount ?? 0),
+      splitValue: current.splitValue + (delta.splitValue ?? 0),
     });
   };
 
@@ -173,10 +183,13 @@ export async function wonSplitAdjustments(args: {
           add(share.userId, {
             value: shareOfValue(value, share.percent) - value,
             grossValue: shareOfValue(gross, share.percent) - gross,
+            splitCount: 1,
+            splitValue: shareOfValue(value, share.percent),
           });
         }
       } else if (inScope(share.userId)) {
-        add(share.userId, { count: 1, value: shareOfValue(value, share.percent), grossValue: shareOfValue(gross, share.percent) });
+        const part = shareOfValue(value, share.percent);
+        add(share.userId, { count: 1, value: part, grossValue: shareOfValue(gross, share.percent), splitCount: 1, splitValue: part });
       }
     }
   }

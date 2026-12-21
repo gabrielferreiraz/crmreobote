@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeDealShares,
+  dealPartOf,
   equalSplit,
   splitCentsByPercent,
   validateSplit,
@@ -73,4 +74,12 @@ test("repartir centavos: 50/50 de valor ímpar dá o centavo extra ao principal 
 test("parte do valor em reais", () => {
   assert.equal(shareOfValue(10000, 50), 5000);
   assert.equal(shareOfValue(333.33, 34), 113.33);
+});
+
+test("parte de cada pessoa: 250 mil em 50/50 = 125 mil pra cada, líquido e bruto", () => {
+  const deal = { ownerId: "R", value: 250000, grossValue: 500000, participants: [{ userId: "E", sharePercent: 50 }] };
+  assert.deepEqual(dealPartOf("E", deal), { percent: 50, value: 125000, grossValue: 250000 });
+  assert.deepEqual(dealPartOf("R", deal), { percent: 50, value: 125000, grossValue: 250000 });
+  assert.equal(dealPartOf("X", deal), null, "quem não participa não tem parte");
+  assert.deepEqual(dealPartOf("R", { ...deal, grossValue: null, participants: [] }), { percent: 100, value: 250000, grossValue: null });
 });

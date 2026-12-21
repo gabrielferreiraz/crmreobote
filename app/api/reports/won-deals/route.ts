@@ -5,7 +5,7 @@ import { getDealScope } from "@/lib/team-scope";
 import type { DealScope } from "@/lib/team-scope";
 import { getCurrentMembership } from "@/lib/current-membership";
 import { seesOrganizationWideCommercialReport } from "@/lib/reports/scope";
-import { fetchWonDeals } from "@/lib/reports/won-deals";
+import { ALL_WINS_LIMIT, fetchWonDeals } from "@/lib/reports/won-deals";
 import { normalizeReportTags } from "@/lib/reports/tags";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +38,13 @@ export async function GET(req: Request) {
   const skipParam = Number(searchParams.get("skip"));
   const takeParam = Number(searchParams.get("take"));
   const skip = Number.isFinite(skipParam) && skipParam > 0 ? Math.floor(skipParam) : 0;
-  const take = Number.isFinite(takeParam) && takeParam > 0 ? Math.min(Math.floor(takeParam), MAX_TAKE) : DEFAULT_TAKE;
+  // `all=1`: a tela "Negócios ganhos" traz o histórico da pessoa de uma vez e filtra no navegador.
+  const take =
+    searchParams.get("all") === "1"
+      ? ALL_WINS_LIMIT
+      : Number.isFinite(takeParam) && takeParam > 0
+        ? Math.min(Math.floor(takeParam), MAX_TAKE)
+        : DEFAULT_TAKE;
 
   return runWithTenant(access.organizationId, async () => {
     // Administrativo lê o comercial da organização inteira (mesma regra da página de Relatórios).

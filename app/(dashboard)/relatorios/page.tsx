@@ -24,6 +24,7 @@ import { TeamOwnerFilter } from "./team-owner-filter";
 import { SituacaoFilter } from "./situacao-filter";
 import { PipelineFilter } from "./pipeline-filter";
 import { FiltersUrlRestore } from "./filters-url-restore";
+import { ReportReturnRestore } from "./report-return-restore";
 import { TagsFilter } from "./tags-filter";
 import { ClearReportFilters } from "./clear-filters";
 import { normalizeReportTags } from "@/lib/reports/tags";
@@ -524,6 +525,7 @@ export default async function RelatoriosPage({
 
   return (
     <div className="space-y-6 pb-8 sm:space-y-8">
+      <ReportReturnRestore />
       <div className="space-y-4">
         {isOwner && <ReportTabs active="comercial" />}
         {isManagerRole && !orgWideAdmin && <ReportTabs variant="manager" active="comercial" />}

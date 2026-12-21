@@ -12,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { pendingReportReturn } from "./report-return";
 import { GripVertical, Maximize2, Minimize2 } from "lucide-react";
 
 export type RankingCardData = {
@@ -72,6 +73,7 @@ function SortableCard({
       ref={setNodeRef}
       style={style}
       data-expanded={expanded}
+      data-ranking-card={card.id}
       onMouseEnter={() => onHover(card.id)}
       onMouseLeave={() => onLeave(card.id)}
       onClickCapture={(event) => {
@@ -164,6 +166,16 @@ export function RankingCardsGrid({ cards }: { cards: RankingCardData[] }) {
     setOrder(loadOrder(ids));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey]);
+
+  // De volta de "Negócios ganhos": o ranking de onde a pessoa saiu reabre expandido.
+  useEffect(() => {
+    if (!pendingReportReturn()) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPinnedId("dealsClosed");
+    requestAnimationFrame(() =>
+      document.querySelector('[data-ranking-card="dealsClosed"]')?.scrollIntoView({ block: "nearest", inline: "center" }),
+    );
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),

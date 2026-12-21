@@ -58,6 +58,23 @@ export function shareOfValue(value: number, percent: number): number {
 }
 
 /**
+ * A parte de UMA pessoa num negócio: porcentagem, líquido e bruto que contam
+ * pra ela. `null` quando ela não é responsável nem co-responsável.
+ */
+export function dealPartOf(
+  userId: string,
+  deal: { ownerId: string; value: number; grossValue: number | null; participants: SplitParticipantInput[] },
+): { percent: number; value: number; grossValue: number | null } | null {
+  const share = computeDealShares(deal.ownerId, deal.participants).find((s) => s.userId === userId);
+  if (!share) return null;
+  return {
+    percent: share.percent,
+    value: shareOfValue(deal.value, share.percent),
+    grossValue: deal.grossValue === null ? null : shareOfValue(deal.grossValue, share.percent),
+  };
+}
+
+/**
  * Reparte `totalCents` entre as pessoas pela porcentagem, sem perder centavo:
  * a soma das partes é SEMPRE `totalCents` (o resto vai pro maior percentual,
  * que no desempate é o primeiro da lista = principal).

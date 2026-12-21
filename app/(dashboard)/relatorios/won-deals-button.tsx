@@ -7,6 +7,8 @@ import { SidePanel } from "@/components/side-panel";
 import { Avatar } from "@/components/avatar";
 import { formatCurrency } from "@/lib/format";
 import type { WonDealRow, WonDealsResult } from "@/lib/reports/won-deals";
+import { pendingReportReturn, saveReportReturn } from "./report-return";
+import { WonDealSplitNote } from "./won-deal-split";
 import { trackUse } from "@/lib/feature-usage/track";
 
 const PAGE_SIZE = 20;
@@ -26,7 +28,7 @@ function formatDay(iso: string | null): string {
  * clientes/negócios que aquela pessoa fechou NO PERÍODO do relatório (os
  * mesmos limites que geraram o número do card, ver rangeFromIso em
  * lib/reports/commercial-data.ts) e leva pra página completa com TODOS os
- * ganhos dela (relatorios/ganhos/[userId]).
+ * ganhos dela (relatorios/ganhos?consultor=<id>).
  *
  * Só carrega quando abre — o ranking mostra o time inteiro, montar uma
  * lista por pessoa de antemão seria trabalho jogado fora.
@@ -52,6 +54,12 @@ export function WonDealsButton({
   periodLabel: string;
 }) {
   const [open, setOpen] = useState(false);
+
+  // Voltou de "Negócios ganhos" ou de um negócio aberto por aqui: reabre o painel.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (pendingReportReturn()?.ownerId === ownerId) setOpen(true);
+  }, [ownerId]);
 
   return (
     <>
@@ -106,7 +114,7 @@ function WonDealsPanel({
   onClose: () => void;
 }) {
   const [items, setItems] = useState<WonDealRow[]>([]);
-  const [summary, setSummary] = useState<Pick<WonDealsResult, "total" | "sumValue" | "sumGrossValue"> | null>(null);
+  const [summary, setSummary] = useState<Pick<WonDealsResult, "total" | "sumValue" | "sumGrossValue" | "splitCount" | "splitValue"> | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,7 +141,13 @@ function WonDealsPanel({
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error ?? `Erro ${res.status}`);
         setItems((data as WonDealsResult).items);
-        setSummary({ total: data.total, sumValue: data.sumValue, sumGrossValue: data.sumGrossValue });
+        setSummary({
+          total: data.total,
+          sumValue: data.sumValue,
+          sumGrossValue: data.sumGrossValue,
+          splitCount: data.splitCount,
+          splitValue: data.splitValue,
+        });
       })
       .catch((err) => {
         // Cancelamento não vira mensagem de erro — o painel já está fechando.
@@ -180,12 +194,22 @@ function WonDealsPanel({
           <div className="min-w-0 rounded-lg bg-neutral-50 px-4 py-3 dark:bg-neutral-800/60">
             <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Negócios</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-neutral-900 dark:text-neutral-100">{summary.total}</p>
+            {summary.splitCount > 0 && (
+              <p className="mt-1 text-sm text-neutral-500 tabular-nums dark:text-neutral-400">
+                {summary.splitCount} {summary.splitCount === 1 ? "dividido" : "divididos"}
+              </p>
+            )}
           </div>
           <div className="min-w-0 rounded-lg bg-neutral-50 px-4 py-3 dark:bg-neutral-800/60">
             <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Total ganho</p>
             <p className="mt-1 break-words text-xl leading-tight font-bold tabular-nums text-neutral-900 dark:text-neutral-100">{formatCurrency(summary.sumValue)}</p>
             {summary.sumGrossValue > 0 && summary.sumGrossValue !== summary.sumValue && (
               <p className="mt-1 text-sm text-neutral-500 tabular-nums dark:text-neutral-400">Bruto {formatCurrency(summary.sumGrossValue)}</p>
+            )}
+            {summary.splitCount > 0 && (
+              <p className="mt-1 text-sm text-neutral-500 tabular-nums dark:text-neutral-400">
+                {formatCurrency(summary.splitValue)} vêm da parte de {firstName} nos divididos
+              </p>
             )}
           </div>
         </div>
@@ -216,6 +240,7 @@ function WonDealsPanel({
                     dividindo a linha com o valor ele sempre truncava. */}
                 <Link
                   href={`/negocios/${d.id}`}
+                  onClick={() => saveReportReturn(ownerId)}
                   className="-mx-2 block rounded-lg px-2 py-2.5 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
                 >
                   <p className="text-base font-semibold break-words text-neutral-900 dark:text-neutral-100">{d.contactName}</p>
@@ -224,6 +249,7 @@ function WonDealsPanel({
                     {d.creditType ? `${d.creditType} · ` : ""}
                     {d.pipelineName}
                   </p>
+                  {d.split && <WonDealSplitNote split={d.split} />}
                   <div className="mt-2 flex items-end justify-between gap-3">
                     <p className="text-sm text-neutral-500 dark:text-neutral-400">{formatDay(d.closedAt)}</p>
                     <div className="text-right">
@@ -259,7 +285,8 @@ function WonDealsPanel({
           mesmo com a lista rolando. */}
       <div className="sticky bottom-0 -mx-5 mt-4 border-t border-neutral-100 bg-white/80 px-5 pt-3 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/80">
         <Link
-          href={`/relatorios/ganhos/${ownerId}`}
+          href={`/relatorios/ganhos?consultor=${ownerId}`}
+          onClick={() => saveReportReturn(ownerId)}
           className="btn-primary flex w-full items-center justify-center gap-1.5"
         >
           <span className="truncate">Ver todos os ganhos de {firstName}</span>

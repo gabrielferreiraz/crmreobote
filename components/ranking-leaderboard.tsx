@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { pendingReportReturn } from "@/app/(dashboard)/relatorios/report-return";
 import { Avatar } from "@/components/avatar";
 import type { LeaderboardEntry } from "@/components/leaderboard";
 
@@ -12,6 +13,12 @@ const RANK_BADGE: Record<number, string> = {
 
 export function RankingLeaderboard({ entries, emptyLabel }: { entries: LeaderboardEntry[]; emptyLabel: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // De volta de "Negócios ganhos": o mesmo consultor continua selecionado.
+  useEffect(() => {
+    const saved = pendingReportReturn();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setSelectedId(saved.ownerId);
+  }, []);
   const selected = entries.find((entry) => entry.id === selectedId) ?? entries[0];
 
   if (!selected) {

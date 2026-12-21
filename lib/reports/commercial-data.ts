@@ -888,6 +888,8 @@ export async function getCommercialReportData(params: {
       photoUrl: personPhoto(id),
       wonCount: wonCountForOwner,
       wonValue: wonValueForOwner,
+      wonSplitCount: splitAdjust?.splitCount ?? 0,
+      wonSplitValue: splitAdjust?.splitValue ?? 0,
       lostCount: lostCountForOwner,
       dealsHandled: dealsHandledForOwner,
       conversionRate: dealsHandledForOwner > 0 ? Math.round((wonCountForOwner / dealsHandledForOwner) * 100) : null,
@@ -928,7 +930,15 @@ export async function getCommercialReportData(params: {
       name: o.name,
       photoUrl: o.photoUrl,
       primaryValue: formatCurrency(o.wonValue),
-      details: [{ label: "Negócios", value: o.wonCount }],
+      details: [
+        { label: "Negócios", value: o.wonCount },
+        ...(o.wonSplitCount > 0
+          ? [
+              { label: "Divididos", value: o.wonSplitCount },
+              { label: "Parte nos divididos", value: formatCurrency(o.wonSplitValue) },
+            ]
+          : []),
+      ],
     }));
 
   // Concentração de faturamento no TOP vendedor — risco de dependência de uma
