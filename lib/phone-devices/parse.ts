@@ -1,3 +1,4 @@
+import { canonicalModel } from "./models";
 import { CHECK_LABELS, CONDITION_LABELS, HOLDER_KIND_LABELS, STATUS_LABELS, TYPE_LABELS } from "./types";
 
 type Result = { data: Record<string, unknown> } | { error: string };
@@ -20,6 +21,10 @@ function oneOf<T extends string>(v: unknown, labels: Record<T, string>, nullable
   return v as T;
 }
 
+function canonicalModelOrUndefined(v: string | null | undefined) {
+  return typeof v === "string" ? canonicalModel(v) : v;
+}
+
 /** Valida o corpo do POST/PATCH. No POST, tipo e modelo são obrigatórios. */
 export function parseDeviceBody(body: unknown, partial: boolean): Result {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Dados inválidos" };
@@ -31,7 +36,7 @@ export function parseDeviceBody(body: unknown, partial: boolean): Result {
       condition: oneOf(b.condition, CONDITION_LABELS),
       inventoryCheck: oneOf(b.inventoryCheck, CHECK_LABELS, true),
       holderKind: oneOf(b.holderKind, HOLDER_KIND_LABELS),
-      model: text(b.model),
+      model: canonicalModelOrUndefined(text(b.model)),
       brand: text(b.brand),
       serial: text(b.serial),
       imei1: text(b.imei1),

@@ -1,4 +1,5 @@
 import { isValidArea, type AreaValue } from "@/lib/areas";
+import { canonicalModel } from "@/lib/phone-devices/models";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
     if (v !== undefined && typeof v !== "string") return NextResponse.json({ error: "Dados do celular inválidos" }, { status: 400 });
   }
   const gmailValue = gmail?.trim().toLowerCase() || null;
-  const phoneModelValue = phoneModel?.trim().slice(0, 120) || null;
+  const phoneModelValue = phoneModel?.trim() ? canonicalModel(phoneModel.slice(0, 120)) : null;
   const imeiValue = imei?.replace(/\s|-/g, "") || null;
   if (gmailValue && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmailValue)) {
     return NextResponse.json({ error: "Gmail inválido" }, { status: 400 });
@@ -215,6 +216,7 @@ export async function POST(req: Request) {
     });
 
     let warning: string | undefined;
+    const isStaffArea = membershipArea === "ADMINISTRATIVO";
     // As condições do `where` repetem a checagem: se o aparelho mudou de mãos nesse meio-tempo, não tira de ninguém.
     if (linePlan?.kind === "ASSIGN") {
       const { device, fillImei } = linePlan;
@@ -222,7 +224,8 @@ export async function POST(req: Request) {
         where: { id: device.id, organizationId: access.organizationId, status: device.status, holderMemberId: null, holderName: null },
         data: {
           status: "EM_USO",
-          holderKind: "COLABORADOR",
+          holderKind: isStaffArea ? "FUNCIONARIO" : "COLABORADOR",
+          ...(isStaffArea ? { context: "Administrativo" } : {}),
           holderMemberId: membership.id,
           deliveredAt: null, // a data gravada era da entrega ao responsável anterior
           ...(fillImei ? { imei1: imeiValue } : {}),
@@ -248,6 +251,9 @@ export async function POST(req: Request) {
           imei1: imeiValue,
           line1: line,
           status: "EM_USO",
+          // Administrativo é funcionário (não consultor): o aparelho vai para o cartão de Funcionários.
+          holderKind: isStaffArea ? "FUNCIONARIO" : "COLABORADOR",
+          context: isStaffArea ? "Administrativo" : null,
           holderMemberId: membership.id,
         },
       });

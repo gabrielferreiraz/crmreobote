@@ -1,6 +1,7 @@
 "use client";
 
 import { AREA_LABELS, AREA_OPTIONS, type AreaValue } from "@/lib/areas";
+import { PHONE_MODELS, canonicalModel } from "@/lib/phone-devices/models";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -19,6 +20,26 @@ import { Switch } from "@/components/switch";
 import { requestJson } from "@/lib/client-request";
 import { useVisiblePoll } from "@/lib/use-visible-poll";
 import { AcademyOnboardingPreview } from "@/components/academy/academy-onboarding-preview";
+
+/** Gmail e celular da pessoa, carregados quando a edição abre (ficam em tabelas próprias). */
+type EditExtras = {
+  loaded: boolean;
+  credId: string | null;
+  hadPassword: boolean;
+  gmail: string;
+  gmailPw: string;
+  deviceId: string | null;
+  imeiField: "imei1" | "imei2";
+  model: string;
+  imei: string;
+  line: string;
+  orig: { gmail: string; model: string; imei: string; line: string };
+};
+
+const EMPTY_EXTRAS: EditExtras = {
+  loaded: false, credId: null, hadPassword: false, gmail: "", gmailPw: "", deviceId: null, imeiField: "imei1",
+  model: "", imei: "", line: "", orig: { gmail: "", model: "", imei: "", line: "" },
+};
 
 type Member = {
   id: string;
@@ -202,6 +223,7 @@ export function MembersTable({
   const [newBirthDate, setNewBirthDate] = useState("");
   const [academyRequired, setAcademyRequired] = useState(false);
   const [confirmAcademyRequirement, setConfirmAcademyRequirement] = useState(false);
+  const [extras, setExtras] = useState<EditExtras>(EMPTY_EXTRAS);
   const [renameLoading, setRenameLoading] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -274,6 +296,105 @@ export function MembersTable({
 
   // Aparelhos e credenciais são só do Dono e do RH (as APIs conferem de novo).
   const canSeeDetails = isOwner || canToggleActive;
+
+  function abrirEdicao(m: Member) {
+    setRenameError(null);
+    setMemberToRename(m);
+    setNewName(m.user.name);
+    setNewEmail(m.user.email);
+    setNewBirthDate(toDateInputValue(m.user.birthDate));
+    setAcademyRequired(hasAcademyRequirement(m));
+    setExtras(EMPTY_EXTRAS);
+    void carregarExtras(m);
+  }
+
+  async function carregarExtras(m: Member) {
+    const [devs, creds] = await Promise.all([
+      requestJson("/api/phone-devices", undefined, { silent: true }),
+      requestJson(`/api/member-credentials?memberId=${encodeURIComponent(m.id)}`, undefined, { silent: true }),
+    ]);
+    if (!devs.ok || !creds.ok) {
+      setRenameError("Não foi possível carregar o Gmail e o celular desta pessoa. Os demais campos podem ser salvos normalmente.");
+      return;
+    }
+    const device = (devs.data.devices as { id: string; type: string; model: string; imei1: string | null; imei2: string | null; line1: string | null; holderMemberId: string | null }[])
+      .find((d) => d.type === "CELULAR" && d.holderMemberId === m.id);
+    const cred = (creds.data.credentials as { id: string; system: string; username: string; hasPassword: boolean }[]).find((c) => c.system === "Gmail");
+    const imeiField = device?.imei2 && !device.imei1 ? "imei2" : "imei1";
+    const next = {
+      gmail: cred?.username ?? "",
+      model: device?.model ?? "",
+      imei: (device && (device.imei1 ?? device.imei2)) ?? "",
+      line: device?.line1 ?? "",
+    };
+    // Só aplica se ainda for a mesma pessoa aberta.
+    setExtras({
+      loaded: true, credId: cred?.id ?? null, hadPassword: cred?.hasPassword ?? false, gmail: next.gmail, gmailPw: "",
+      deviceId: device?.id ?? null, imeiField, model: next.model, imei: next.imei, line: next.line, orig: next,
+    });
+  }
+
+  /** Grava Gmail e celular (só o que mudou). Devolve a mensagem de erro, ou null se deu certo. */
+  async function salvarExtras(m: Member): Promise<string | null> {
+    if (!extras.loaded) return null;
+    const gmail = extras.gmail.trim();
+    const model = canonicalModel(extras.model);
+    const imei = extras.imei.replace(/\s|-/g, "");
+    const line = extras.line.trim();
+    const o = extras.orig;
+
+    if (imei && !/^\d{14,17}$/.test(imei)) return "IMEI inválido: use de 14 a 17 números.";
+    if ((imei !== o.imei || line !== o.line) && !model) return "Informe o modelo do celular.";
+
+    if (gmail !== o.gmail || extras.gmailPw) {
+      if (!gmail) {
+        if (extras.credId) return "Para tirar o Gmail, apague a conta em Credenciais.";
+      } else if (extras.credId) {
+        const r = await requestJson(`/api/member-credentials/${extras.credId}`, {
+          method: "PATCH",
+          json: { username: gmail, ...(extras.gmailPw ? { password: extras.gmailPw } : {}) },
+        }, { silent: true });
+        if (!r.ok) return r.error;
+      } else {
+        const r = await requestJson("/api/member-credentials", {
+          method: "POST",
+          json: { memberId: m.id, system: "Gmail", username: gmail, ...(extras.gmailPw ? { password: extras.gmailPw } : {}) },
+        }, { silent: true });
+        if (!r.ok) return r.error;
+        setExtras((x) => ({ ...x, credId: r.data.credential.id }));
+      }
+      setExtras((x) => ({ ...x, gmailPw: "", hadPassword: x.hadPassword || Boolean(extras.gmailPw), orig: { ...x.orig, gmail } }));
+    }
+
+    if (model && (model !== o.model || imei !== o.imei || line !== o.line)) {
+      if (extras.deviceId) {
+        const r = await requestJson(`/api/phone-devices/${extras.deviceId}`, {
+          method: "PATCH",
+          json: {
+            model,
+            ...(imei !== o.imei ? { [extras.imeiField]: imei || null } : {}),
+            ...(line !== o.line ? { line1: line || null } : {}),
+          },
+        }, { silent: true });
+        if (!r.ok) return r.error;
+      } else {
+        const staff = m.area === "ADMINISTRATIVO";
+        const r = await requestJson("/api/phone-devices", {
+          method: "POST",
+          json: {
+            type: "CELULAR", model, status: "EM_USO", holderMemberId: m.id,
+            holderKind: staff ? "FUNCIONARIO" : "COLABORADOR",
+            ...(staff ? { context: "Administrativo" } : {}),
+            ...(imei ? { imei1: imei } : {}), ...(line ? { line1: line } : {}),
+          },
+        }, { silent: true });
+        if (!r.ok) return r.error;
+        setExtras((x) => ({ ...x, deviceId: r.data.device.id }));
+      }
+      setExtras((x) => ({ ...x, model, orig: { ...x.orig, model, imei, line } }));
+    }
+    return null;
+  }
 
   function abrirDrawer(member: Member) {
     setUsuarioSelecionado(member);
@@ -460,12 +581,9 @@ export function MembersTable({
         : "EXEMPT";
     const res = await requestJson(`/api/org/members/${memberToRename.user.id}`, {
       method: "PATCH",
-      json: {
-        name: newName,
-        email: newEmail,
-        birthDate: newBirthDate || null,
-        academyOnboardingAction,
-      },
+      json: isOwner
+        ? { name: newName, email: newEmail, birthDate: newBirthDate || null, academyOnboardingAction }
+        : { name: newName, birthDate: newBirthDate || null },
     }, { silent: true });
     setRenameLoading(false);
 
@@ -474,12 +592,21 @@ export function MembersTable({
       return false;
     }
 
+    setRenameLoading(true);
+    const extraError = await salvarExtras(memberToRename);
+    setRenameLoading(false);
+    router.refresh();
+    if (extraError) {
+      setConfirmAcademyRequirement(false);
+      setRenameError(`Dados da pessoa salvos, mas: ${extraError}`);
+      return false;
+    }
+
     setConfirmAcademyRequirement(false);
     setMemberToRename(null);
     setNewName("");
     setNewEmail("");
     setNewBirthDate("");
-    router.refresh();
     return true;
   }
 
@@ -855,13 +982,7 @@ export function MembersTable({
               {isOwner ? (
                 <div className="flex shrink-0 items-center gap-1 lg:justify-self-end">
                   <button
-                    onClick={() => {
-                      setMemberToRename(m);
-                      setNewName(m.user.name);
-                      setNewEmail(m.user.email);
-                      setNewBirthDate(toDateInputValue(m.user.birthDate));
-                      setAcademyRequired(hasAcademyRequirement(m));
-                    }}
+                    onClick={() => abrirEdicao(m)}
                     className="icon-btn-labeled lg:!px-1.5"
                     title="Editar usuário"
                     aria-label={`Editar usuário ${m.user.name}`}
@@ -925,6 +1046,15 @@ export function MembersTable({
                 </div>
               ) : canToggleActive && m.role !== "OWNER" && m.user.id !== currentUserId ? (
                 <div className="flex shrink-0 items-center gap-1 lg:justify-self-end">
+                  <button
+                    type="button"
+                    onClick={() => abrirEdicao(m)}
+                    className="icon-btn"
+                    title="Editar usuário"
+                    aria-label={`Editar usuário ${m.user.name}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
                   {m.active ? (
                     <button type="button" onClick={() => setMemberToDeactivate(m)} className="icon-btn-labeled hover:text-amber-600 dark:hover:text-amber-400" aria-label={`Desativar ${m.user.name}`}>
                       <UserX className="h-3.5 w-3.5" strokeWidth={2} /> Inativar
@@ -1054,7 +1184,17 @@ export function MembersTable({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="field-label">Modelo do celular</label>
-                  <input value={phoneModel} onChange={(e) => setPhoneModel(e.target.value)} placeholder="Realme Note 50" className="field-input" />
+                  <input
+                    value={phoneModel}
+                    onChange={(e) => setPhoneModel(e.target.value)}
+                    onBlur={() => setPhoneModel((v) => canonicalModel(v))}
+                    list="phone-models"
+                    placeholder="Escolha ou digite"
+                    className="field-input"
+                  />
+                  <datalist id="phone-models">
+                    {PHONE_MODELS.map((m) => <option key={m} value={m} />)}
+                  </datalist>
                 </div>
                 <div className="space-y-1">
                   <label className="field-label">IMEI</label>
@@ -1258,12 +1398,13 @@ export function MembersTable({
               <input
                 type="email"
                 required
+                disabled={!isOwner}
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
                 className="field-input"
               />
               <p className="text-xs text-neutral-400 dark:text-neutral-500">
-                É o login da pessoa — trocar aqui muda com o que ela entra no CRM.
+                {isOwner ? "É o login da pessoa — trocar aqui muda com o que ela entra no CRM." : "É o login da pessoa — só o Dono pode alterar."}
               </p>
             </div>
             <div className="space-y-1">
@@ -1279,7 +1420,68 @@ export function MembersTable({
               </p>
             </div>
 
-            {memberToRename.active && memberToRename.role === "MEMBER" && memberToRename.area === "VENDAS" && (
+            <div className="space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+              {!extras.loaded && !renameError && <p className="text-xs text-neutral-400">Carregando Gmail e celular…</p>}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="field-label">Gmail</label>
+                  <input
+                    type="email"
+                    disabled={!extras.loaded}
+                    value={extras.gmail}
+                    onChange={(e) => setExtras((x) => ({ ...x, gmail: e.target.value }))}
+                    placeholder="nome@gmail.com"
+                    className="field-input"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="field-label">Senha do Gmail</label>
+                  <PasswordInput value={extras.gmailPw} onChange={(v) => setExtras((x) => ({ ...x, gmailPw: v }))} />
+                  {extras.hadPassword && <p className="text-xs text-neutral-400 dark:text-neutral-500">Em branco = mantém a atual.</p>}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="field-label">Modelo do celular</label>
+                  <input
+                    disabled={!extras.loaded}
+                    value={extras.model}
+                    onChange={(e) => setExtras((x) => ({ ...x, model: e.target.value }))}
+                    onBlur={() => setExtras((x) => ({ ...x, model: canonicalModel(x.model) }))}
+                    list="phone-models"
+                    placeholder="Escolha ou digite"
+                    className="field-input"
+                  />
+                  <datalist id="phone-models">
+                    {PHONE_MODELS.map((m) => <option key={m} value={m} />)}
+                  </datalist>
+                </div>
+                <div className="space-y-1">
+                  <label className="field-label">IMEI</label>
+                  <input
+                    disabled={!extras.loaded}
+                    value={extras.imei}
+                    onChange={(e) => setExtras((x) => ({ ...x, imei: e.target.value }))}
+                    inputMode="numeric"
+                    maxLength={20}
+                    placeholder="15 números"
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="field-label">Linha do celular</label>
+                <input
+                  disabled={!extras.loaded}
+                  value={extras.line}
+                  onChange={(e) => setExtras((x) => ({ ...x, line: e.target.value }))}
+                  placeholder="(67) 99999-9999"
+                  className="field-input"
+                />
+              </div>
+            </div>
+
+            {isOwner && memberToRename.active && memberToRename.role === "MEMBER" && memberToRename.area === "VENDAS" && (
               <div className="flex items-center justify-between gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                 <div className="flex min-w-0 items-center gap-2">
                   <GraduationCap className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" strokeWidth={2} />
