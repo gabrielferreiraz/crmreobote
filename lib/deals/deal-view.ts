@@ -17,6 +17,7 @@ import { dealScopeWhere } from "@/lib/deals/split";
 import { findDealNeighbors } from "@/lib/deals/neighbors";
 import { computeDealShares } from "@/lib/deals/split-shares";
 import { getSharedScope } from "@/lib/share-groups";
+import { lista50StageDisplayName } from "@/lib/lista-50";
 import { listProposalsForDeal } from "@/lib/proposals/queries";
 import { getOrCreateThreadForContact } from "@/lib/whatsapp/threads";
 import { resolveConnectedInstance } from "@/lib/whatsapp/send";
@@ -92,6 +93,13 @@ export async function loadDealView(viewer: DealViewViewer, id: string, options: 
 
   const canSendAsSelf = ["OWNER", "MANAGER", "SUPERVISOR"].includes(role ?? "") && dealRaw.ownerId !== userId;
 
+  // Mesma troca de nome que o Pipeline/Kanban já faz (ver app/(dashboard)/
+  // pipeline/page.tsx): com a campanha "Lista dos 50" desligada, a etapa
+  // salva como "Black November" aparece como "Leads Reobote" — sem isto
+  // aqui, o breadcrumb/stepper deste negócio mostrava o nome cru salvo no
+  // banco, diferente do que o Kanban mostrava pra MESMA etapa.
+  const lista50Enabled = (await getCurrentMembership())?.lista50Enabled ?? false;
+
   // Fotos, metadados dos formulários e conexões do WhatsApp não dependem
   // entre si. Começam juntas depois que o negócio e a permissão existem.
   const [
@@ -153,6 +161,11 @@ export async function loadDealView(viewer: DealViewViewer, id: string, options: 
     value: dealRaw.value ? Number(dealRaw.value) : null,
     grossValue: dealRaw.grossValue ? Number(dealRaw.grossValue) : null,
     customFieldValues: dealRaw.customFieldValues as CustomFieldFormValues | null,
+    stage: { ...dealRaw.stage, name: lista50StageDisplayName(dealRaw.stage.name, lista50Enabled) },
+    pipeline: {
+      ...dealRaw.pipeline,
+      stages: dealRaw.pipeline.stages.map((s) => ({ ...s, name: lista50StageDisplayName(s.name, lista50Enabled) })),
+    },
     owner: {
       id: dealRaw.owner.id,
       name: dealRaw.owner.name,
@@ -201,8 +214,14 @@ export async function loadDealView(viewer: DealViewViewer, id: string, options: 
     }
   }
 
-  // Edição inline (lápis): dono do negócio, co-responsável ou dono da conta.
-  const canEditDetails = userId === dealRaw.ownerId || role === "OWNER" || isCoOwner;
+  // Edição inline (lápis): dono do negócio, co-responsável, dono da conta ou
+  // quem já enxerga este negócio por hierarquia (Gerente/Supervisor da
+  // equipe do responsável — mesmo escopo que getSharedScope já usou acima
+  // pra encontrar o negócio, e que o PUT /api/deals/[id] já aceita sem essa
+  // restrição extra). Bug relatado 12/2026: Supervisor via o negócio do
+  // consultor mas a tela escondia os campos editáveis dele.
+  const canEditDetails =
+    userId === dealRaw.ownerId || role === "OWNER" || role === "MANAGER" || role === "SUPERVISOR" || isCoOwner;
 
   const split = {
     // Só o responsável principal mexe na divisão.
