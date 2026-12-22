@@ -42,7 +42,7 @@ export default async function GanhosPage({
     ]);
 
     // Sem consultor na URL (ou fora do alcance de quem abriu): o primeiro do ranking.
-    const ranked = rankPeople(people.filter((p) => p.active), normalizePeriod(one("periodo")), "");
+    const ranked = rankPeople(people, normalizePeriod(one("periodo")), "");
     const initialId = people.find((p) => p.id === one("consultor"))?.id ?? ranked[0]?.person.id ?? people[0]?.id ?? null;
     const initial = initialId
       ? await fetchWonDeals({ organizationId, scope, ownerId: initialId, take: ALL_WINS_LIMIT })

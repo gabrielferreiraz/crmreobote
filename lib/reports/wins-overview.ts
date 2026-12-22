@@ -61,8 +61,9 @@ export async function getWinsOverview(organizationId: string, scope: DealScope):
 
   return Promise.all(
     members
-      // Quem não vende (RH, Administrativo…) só aparece se tiver algum ganho.
-      .filter((m) => byPerson.get(m.userId)!.size > 0 || (m.active && m.area === "VENDAS"))
+      // Vendedores aparecem todos, ativos e inativos (a tela filtra). Quem não
+      // vende (RH, Administrativo…) só aparece se tiver algum ganho.
+      .filter((m) => byPerson.get(m.userId)!.size > 0 || m.area === "VENDAS")
       .map(async (m) => ({
         id: m.userId,
         name: m.user.name,

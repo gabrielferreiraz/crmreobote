@@ -54,6 +54,9 @@ export function WinsBrowser({
   const query = params.get("q") ?? "";
   const sort: WinsSort = params.get("ordem") === "valor" ? "valor" : "data";
   const onlySplit = params.get("divididos") === "1";
+  const status: StatusFilter = params.get("situacao") === "ativos" ? "ativos" : params.get("situacao") === "inativos" ? "inativos" : "todos";
+  const teams = Array.from(new Set(people.flatMap((p) => (p.team ? [p.team] : [])))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const team = teams.find((t) => t === params.get("equipe")) ?? "";
 
   function update(patch: Record<string, string | null>) {
     const next = new URLSearchParams(window.location.search);
@@ -97,21 +100,24 @@ export function WinsBrowser({
 
   // ── Lista de consultores ──
   const [peopleQuery, setPeopleQuery] = useState("");
-  const [showFormer, setShowFormer] = useState(false);
-  const ranked = rankPeople(people, period, pipelineId);
-  const active = ranked.filter((r) => r.person.active);
-  const former = ranked.filter((r) => !r.person.active && (r.totals.count > 0 || r.person.id === selectedId));
-
+  const [showIdle, setShowIdle] = useState(false);
   const needle = searchable(peopleQuery.trim());
-  const matches = (p: WinsPerson) => !needle || searchable(`${p.name} ${p.team ?? ""}`).includes(needle);
-  const activeShown = active.filter((r) => matches(r.person));
-  const formerMatches = former.filter((r) => matches(r.person));
-  // Buscar também encontra quem já saiu, sem precisar abrir o grupo.
-  const formerOpen = showFormer || !!needle || selected?.active === false;
-  const formerShown = formerOpen ? formerMatches : [];
-  const navigable = [...activeShown, ...formerShown];
+  const scoped = rankPeople(people, period, pipelineId).filter(
+    (r) => (!team || r.person.team === team) && (!needle || searchable(`${r.person.name} ${r.person.team ?? ""}`).includes(needle)),
+  );
+  const statusCounts: Record<StatusFilter, number> = {
+    todos: scoped.length,
+    ativos: scoped.filter((r) => r.person.active).length,
+    inativos: scoped.filter((r) => !r.person.active).length,
+  };
+  const listed = scoped.filter((r) => status === "todos" || r.person.active === (status === "ativos"));
+  const sellers = listed.filter((r) => r.totals.count > 0);
+  const idle = listed.filter((r) => r.totals.count === 0);
+  // Quem não vendeu no período fica recolhido, a não ser que seja o que a pessoa procura.
+  const idleOpen = showIdle || !!needle || sellers.length === 0 || idle.some((r) => r.person.id === selectedId);
+  const navigable = [...sellers, ...(idleOpen ? idle : [])];
   const position = navigable.findIndex((r) => r.person.id === selectedId);
-  const topValue = Math.max(active[0]?.totals.value ?? 0, former[0]?.totals.value ?? 0);
+  const topValue = sellers[0]?.totals.value ?? 0;
   const hasPeopleNav = people.length > 1;
 
   const detailRef = useRef<HTMLDivElement>(null);
@@ -168,7 +174,7 @@ export function WinsBrowser({
   }
 
   const totals = sumBuckets(selected.buckets, period, pipelineId);
-  const rank = selected.active && totals.count > 0 ? active.findIndex((r) => r.person.id === selected.id) + 1 : 0;
+  const rank = sellers.findIndex((r) => r.person.id === selected.id) + 1;
   const periodText = periodLabel(period, currentMonth);
   const customRange = periodRange(period);
 
@@ -196,7 +202,7 @@ export function WinsBrowser({
         : "border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
     }`;
 
-  function personRow({ person, totals: t }: (typeof active)[number], rankNumber: number | null) {
+  function personRow({ person, totals: t }: (typeof listed)[number], rankNumber: number | null) {
     const isSelected = person.id === selectedId;
     return (
       <li key={person.id}>
@@ -215,12 +221,17 @@ export function WinsBrowser({
           <span className="w-5 shrink-0 text-center text-xs font-semibold text-neutral-500 tabular-nums dark:text-neutral-400">
             {rankNumber ?? ""}
           </span>
-          <Avatar name={person.name} src={person.photoUrl} size="md" />
+          <span className={person.active ? "" : "opacity-60 grayscale"}>
+            <Avatar name={person.name} src={person.photoUrl} size="md" />
+          </span>
           <span className="min-w-0 flex-1">
-            <span
-              className={`block truncate text-sm ${isSelected ? "font-semibold text-brand" : "font-medium text-neutral-900 dark:text-neutral-100"}`}
-            >
-              {person.name}
+            <span className="flex items-center gap-1.5">
+              <span
+                className={`truncate text-sm ${isSelected ? "font-semibold text-brand" : "font-medium text-neutral-900 dark:text-neutral-100"}`}
+              >
+                {person.name}
+              </span>
+              {!person.active && <InactiveTag />}
             </span>
             <span className="flex items-baseline justify-between gap-2 text-sm text-neutral-600 tabular-nums dark:text-neutral-300">
               {t.count > 0 ? (
@@ -245,6 +256,38 @@ export function WinsBrowser({
       </li>
     );
   }
+
+  const peopleFilters = (
+    <div className="space-y-2">
+      <div role="radiogroup" aria-label="Situação" className="grid grid-cols-3 gap-0.5 rounded-lg bg-neutral-100 p-0.5 dark:bg-neutral-800">
+        {STATUS_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            role="radio"
+            aria-checked={status === opt.value}
+            onClick={() => update({ situacao: opt.value === "todos" ? null : opt.value })}
+            className={`h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+              status === opt.value
+                ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-white"
+                : "text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+            }`}
+          >
+            {opt.label} <span className="tabular-nums opacity-60">{statusCounts[opt.value]}</span>
+          </button>
+        ))}
+      </div>
+      {teams.length > 1 && (
+        <Select
+          value={team}
+          onChange={(t) => update({ equipe: t || null })}
+          options={[{ value: "", label: "Todas as equipes" }, ...teams.map((t) => ({ value: t, label: t }))]}
+          ariaLabel="Equipe"
+          className="h-9 w-full py-0 text-sm"
+        />
+      )}
+    </div>
+  );
 
   const current = loaded[selected.id];
 
@@ -302,9 +345,10 @@ export function WinsBrowser({
       <div className={hasPeopleNav ? "grid grid-cols-1 items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}>
         {hasPeopleNav && (
           <>
+            <div className="min-w-0 lg:hidden">{peopleFilters}</div>
             {/* Celular: fileira de fotos que rola de lado. */}
             <nav aria-label="Consultores" className="scrollbar-none -mx-4 flex min-w-0 gap-1 overflow-x-auto px-4 lg:hidden">
-              {[...active, ...former].map(({ person, totals: t }) => {
+              {listed.map(({ person, totals: t }) => {
                 const isSelected = person.id === selectedId;
                 return (
                   <button
@@ -315,7 +359,9 @@ export function WinsBrowser({
                     aria-label={`${person.name}, ${t.count} ${t.count === 1 ? "negócio" : "negócios"}`}
                     className={`flex w-20 shrink-0 flex-col items-center gap-1 rounded-lg px-1 py-2 ${isSelected ? "bg-brand/10 dark:bg-brand/20" : ""}`}
                   >
-                    <Avatar name={person.name} src={person.photoUrl} size="lg" />
+                    <span className={person.active ? "" : "opacity-60 grayscale"}>
+                      <Avatar name={person.name} src={person.photoUrl} size="lg" />
+                    </span>
                     <span
                       className={`w-full truncate text-center text-xs ${isSelected ? "font-semibold text-brand" : "text-neutral-700 dark:text-neutral-300"}`}
                     >
@@ -346,27 +392,23 @@ export function WinsBrowser({
                   className="field-input w-full pl-9 text-sm"
                 />
               </label>
+              <div className="mt-2">{peopleFilters}</div>
               <div className="scrollbar-thin -mx-1 mt-2 min-h-0 flex-1 overflow-y-auto px-1">
-                <ol className="space-y-0.5">
-                  {activeShown.map((r) => personRow(r, r.totals.count > 0 ? active.indexOf(r) + 1 : null))}
-                </ol>
-                {activeShown.length === 0 && formerMatches.length === 0 && (
+                <ol className="space-y-0.5">{sellers.map((r, i) => personRow(r, i + 1))}</ol>
+                {listed.length === 0 && (
                   <p className="py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">Ninguém encontrado.</p>
                 )}
-                {formerMatches.length > 0 && (
-                  <div className="mt-2 border-t border-neutral-100 pt-2 dark:border-neutral-800">
-                    {formerOpen ? (
-                      <p className="px-2 pb-1 text-xs font-medium text-neutral-500 dark:text-neutral-400">Já saíram da equipe</p>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setShowFormer(true)}
-                        className="w-full rounded-md px-2 py-2 text-left text-sm font-medium text-neutral-600 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800/60"
-                      >
-                        Mostrar quem já saiu ({formerMatches.length})
-                      </button>
-                    )}
-                    <ol className="space-y-0.5">{formerShown.map((r) => personRow(r, null))}</ol>
+                {idle.length > 0 && (
+                  <div className={sellers.length > 0 ? "mt-2 border-t border-neutral-100 pt-2 dark:border-neutral-800" : ""}>
+                    <button
+                      type="button"
+                      onClick={() => setShowIdle((v) => !v)}
+                      aria-expanded={idleOpen}
+                      className="w-full rounded-md px-2 py-2 text-left text-xs font-medium text-neutral-500 hover:bg-neutral-50 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+                    >
+                      Sem vendas no período ({idle.length}) {idleOpen ? "▴" : "▾"}
+                    </button>
+                    {idleOpen && <ol className="space-y-0.5">{idle.map((r) => personRow(r, null))}</ol>}
                   </div>
                 )}
               </div>
@@ -384,7 +426,7 @@ export function WinsBrowser({
                   periodText,
                   hasPeopleNav && rank > 0 ? `${rank}º em valor` : null,
                   selected.team,
-                  selected.active ? null : "Já saiu da equipe",
+                  selected.active ? null : "Inativo",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -482,6 +524,22 @@ export function WinsBrowser({
         </div>
       </div>
     </div>
+  );
+}
+
+type StatusFilter = "todos" | "ativos" | "inativos";
+
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "todos", label: "Todos" },
+  { value: "ativos", label: "Ativos" },
+  { value: "inativos", label: "Inativos" },
+];
+
+function InactiveTag() {
+  return (
+    <span className="shrink-0 rounded bg-neutral-200 px-1 py-px text-[10px] font-semibold text-neutral-600 uppercase dark:bg-neutral-700 dark:text-neutral-300">
+      Inativo
+    </span>
   );
 }
 
