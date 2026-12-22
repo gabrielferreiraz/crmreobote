@@ -13,6 +13,10 @@ import { DonutChart } from "@/components/charts/donut-chart";
 import { DrillableTrendChart } from "@/components/charts/trend-area-chart";
 import { PersonalHero, findRankingPosition } from "./personal-hero";
 import { WonDealsButton } from "./won-deals-button";
+import { MeetingsListButton } from "./meetings-list-button";
+import type { MeetingListKind } from "@/lib/reports/meetings-list";
+import { CompletedTasksButton } from "./completed-tasks-button";
+import type { TaskListType } from "@/lib/reports/completed-tasks-list";
 import { FunnelChart } from "@/components/charts/funnel-chart";
 import { RankingLeaderboard } from "@/components/ranking-leaderboard";
 import { RISK_THRESHOLD } from "@/lib/whatsapp/health-check";
@@ -315,6 +319,7 @@ export default async function RelatoriosPage({
     lossBreakdown,
     maxLossCount,
     jobTitleBreakdown,
+    sourceBreakdown,
     whatsappInstances,
     connectedEvolutionCount,
     instabilityRows,
@@ -360,6 +365,71 @@ export default async function RelatoriosPage({
     ),
   }));
 
+  // Cada número do detalhamento de "Videochamadas e visitas" vira um link pra
+  // lista dos clientes/negócios daquela contagem (mesmo período do relatório).
+  const MEETING_DETAIL_KINDS: Record<string, MeetingListKind> = {
+    Visitas: "VISIT",
+    Videochamadas: "VIDEO_CALL",
+    Agendados: "SCHEDULED",
+    "Não compareceu": "NO_SHOW",
+    Remarcados: "RESCHEDULED",
+  };
+  const meetingsRankingWithLists = meetingsRanking.map((entry) => ({
+    ...entry,
+    details: entry.details?.map((detail) => {
+      const kind = MEETING_DETAIL_KINDS[detail.label];
+      if (!kind || typeof detail.value !== "number" || detail.value <= 0) return detail;
+      return {
+        ...detail,
+        action: (
+          <MeetingsListButton
+            kind={kind}
+            count={detail.value}
+            ownerId={entry.id}
+            ownerName={entry.name}
+            photoUrl={entry.photoUrl ?? null}
+            fromIso={rangeFromIso}
+            toIso={rangeToIso}
+            periodLabel={periodLabel}
+          />
+        ),
+      };
+    }),
+  }));
+
+  // "Tarefas concluídas": cada tipo (ligação, nota, visita…) e o total viram
+  // link pra lista de tarefas daquela contagem. Os rótulos são os mesmos de
+  // taskTypeLabels em lib/reports/commercial-data.ts.
+  const TASK_DETAIL_TYPES: Record<string, TaskListType> = {
+    "ligação": "CALL",
+    WhatsApp: "WHATSAPP",
+    "e-mail": "EMAIL",
+    videochamada: "VIDEO_CALL",
+    visita: "VISIT",
+    proposta: "PROPOSAL",
+    nota: "NOTE",
+    outro: "OTHER",
+  };
+  const completedTasksRankingWithLists = completedTasksRanking.map((entry) => {
+    const common = {
+      ownerId: entry.id,
+      ownerName: entry.name,
+      photoUrl: entry.photoUrl ?? null,
+      fromIso: rangeFromIso,
+      toIso: rangeToIso,
+      periodLabel,
+    };
+    return {
+      ...entry,
+      details: entry.details?.map((detail) => {
+        const type = TASK_DETAIL_TYPES[detail.label];
+        if (!type || typeof detail.value !== "number" || detail.value <= 0) return detail;
+        return { ...detail, action: <CompletedTasksButton type={type} count={detail.value} {...common} /> };
+      }),
+      action: <CompletedTasksButton type={null} {...common} />,
+    };
+  });
+
   // Dados necessários pro PersonalHero — extraídos dos rankings já computados.
   const personalRankingPos = isPersonalView
     ? findRankingPosition(dealsClosedRanking, currentUserName)
@@ -392,7 +462,7 @@ export default async function RelatoriosPage({
         // em lib/reports/commercial-data.ts). O detalhamento por consultor
         // (agendadas/no-show/remarcadas) mostra onde cada um está perdendo
         // videochamada, não só o número final.
-        <RankingLeaderboard entries={meetingsRanking} emptyLabel="Nenhuma videochamada ou visita realizada ainda" />
+        <RankingLeaderboard entries={meetingsRankingWithLists} emptyLabel="Nenhuma videochamada ou visita realizada ainda" />
       ),
     },
     {
@@ -412,7 +482,7 @@ export default async function RelatoriosPage({
       id: "completedTasks",
       icon: <ListTodo className="h-4 w-4 text-neutral-400 dark:text-neutral-500" strokeWidth={2} />,
       title: "Tarefas concluídas",
-      body: <RankingLeaderboard entries={completedTasksRanking} emptyLabel="Nenhuma tarefa concluída ainda" />,
+      body: <RankingLeaderboard entries={completedTasksRankingWithLists} emptyLabel="Nenhuma tarefa concluída ainda" />,
     },
     {
       id: "attendance",
@@ -1089,6 +1159,20 @@ export default async function RelatoriosPage({
             description="Quais cargos mais fecham negócio no período — ajuda a saber onde focar a prospecção."
           />
           <JobTitleRanking rows={jobTitleBreakdown} />
+        </section>
+      )}
+
+      {/* ─── Origem do lead — mesmo componente de ranking de cima (ele é
+          genérico: label/ganhos/perdidos/valor/conversão), só que agrupado
+          por Contact.source em vez de cargo. */}
+      {sourceBreakdown.length > 0 && (
+        <section className="space-y-6">
+          <SectionHeading
+            eyebrow="Perfil do lead"
+            title="Conversão por origem"
+            description="De onde vêm as vendas (não só os contatos) — Anúncios, Reobote, Próprio, Outros… conforme cadastrado em Configurações → Origens."
+          />
+          <JobTitleRanking rows={sourceBreakdown} />
         </section>
       )}
 

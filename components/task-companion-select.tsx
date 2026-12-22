@@ -9,13 +9,15 @@
  * de edição (ela só muda se a equipe do próprio consultor mudar).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Select } from "@/components/select";
 
 export function TaskCompanionSelect({
   value,
   onChange,
   ownerId,
+  hideWhenEmpty = false,
+  wrap,
 }: {
   value: string;
   onChange: (id: string) => void;
@@ -26,6 +28,10 @@ export function TaskCompanionSelect({
    * formulário. Omitido = equipe do próprio usuário logado (caso comum).
    */
   ownerId?: string;
+  /** Sem ninguém para convidar (ou ainda carregando): não mostra nada. */
+  hideWhenEmpty?: boolean;
+  /** Envolve o seletor (ex.: com o rótulo da linha) — só quando há quem convidar. */
+  wrap?: (select: ReactNode) => ReactNode;
 }) {
   const [options, setOptions] = useState<{ id: string; name: string; role: "supervisor" | "teammate" }[] | null>(null);
 
@@ -45,6 +51,8 @@ export function TaskCompanionSelect({
     };
   }, [ownerId]);
 
+  if (hideWhenEmpty && (options === null || options.length === 0)) return null;
+
   if (options === null) {
     return <p className="field-input flex items-center text-neutral-400 dark:text-neutral-500">Carregando equipe…</p>;
   }
@@ -57,7 +65,7 @@ export function TaskCompanionSelect({
     );
   }
 
-  return (
+  const select = (
     <Select
       value={value}
       onChange={onChange}
@@ -67,4 +75,5 @@ export function TaskCompanionSelect({
       ]}
     />
   );
+  return wrap ? wrap(select) : select;
 }

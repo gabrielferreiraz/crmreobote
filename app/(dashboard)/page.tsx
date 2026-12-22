@@ -12,6 +12,7 @@ import { brazilGreeting, brazilStartOfMonth, brazilDateKey } from "@/lib/timezon
 import { resolveAvatarUrlMap } from "@/lib/r2";
 import { runWithTenant } from "@/lib/tenant-context";
 import { fetchDealsList, countDeals } from "@/lib/deals/list-query";
+import { scopeWonDeltas, sumWonDeltas } from "@/lib/deals/split";
 import { getCurrentMonthGoalProgress } from "@/lib/goals/suggestion";
 import { getOwnConsultantFunnel } from "@/lib/goals/consultant-funnel";
 import { ConsultantFunnelDisplay } from "@/components/consultant-funnel-display";
@@ -132,6 +133,7 @@ export default async function HomePage() {
     overdueTasksCount,
     myCouponRow,
     ownFunnel,
+    splitDeltas,
   ] = await Promise.all([
     prisma.pipeline.findFirst({
       where: { organizationId, isDefault: true },
@@ -215,14 +217,17 @@ export default async function HomePage() {
       select: { coupons: true },
     }),
     isMemberForFunnel ? getOwnConsultantFunnel(organizationId, userId) : Promise.resolve(null),
+    // Venda dividida conta só a parte de quem está no escopo — mesma regra dos Relatórios.
+    scopeWonDeltas({ organizationId, scope, filters: { closedAt: { gte: startOfMonth } } }),
   ]);
+  const splitTotals = sumWonDeltas(splitDeltas);
 
   const openKpi = dealKpis.find((row) => row.status === "OPEN");
   const wonKpi = dealKpis.find((row) => row.status === "WON");
   const openDeals = openKpi?._count._all ?? 0;
   const pipelineValue = openKpi?._sum.value ? Number(openKpi._sum.value) : 0;
-  const wonThisMonthCount = wonKpi?._count._all ?? 0;
-  const wonThisMonthValue = wonKpi?._sum.value ? Number(wonKpi._sum.value) : 0;
+  const wonThisMonthCount = (wonKpi?._count._all ?? 0) + splitTotals.count;
+  const wonThisMonthValue = Number(wonKpi?._sum.value ?? 0) + splitTotals.value;
 
   const stageData = (pipeline?.stages ?? []).map((stage) => ({
     id: stage.id,

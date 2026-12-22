@@ -12,3 +12,25 @@ export function buildDealName(contactName: string, source?: string | null) {
   const suffix = source ? ` ${source.toUpperCase()}` : "";
   return `${mm}/${yy} - ${contactName}${suffix}`;
 }
+
+/**
+ * Separa o nome do negócio (como veio de `buildDealName`) da origem que foi
+ * grudada no fim em CAIXA ALTA — pra mostrar num cardzinho ao lado em vez de
+ * dentro do título. Acha o fim do nome do contato dentro do nome do negócio
+ * e trata o restante como origem; se não achar (nome editado à mão, contato
+ * renomeado depois), devolve o nome inteiro sem origem — sem erro, só sem o
+ * cardzinho.
+ */
+export function splitDealTitle(dealName: string, contactName: string): { title: string; origin: string | null } {
+  const idx = dealName.indexOf(contactName);
+  if (idx === -1 || !contactName) return { title: dealName, origin: null };
+  const title = dealName.slice(0, idx + contactName.length);
+  const rest = dealName.slice(idx + contactName.length).trim();
+  if (!rest) return { title, origin: null };
+  const origin = rest
+    .toLowerCase()
+    .split(" ")
+    .map((w) => (w.length ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(" ");
+  return { title, origin };
+}

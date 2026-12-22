@@ -8,7 +8,8 @@ export type LeaderboardEntry = {
   primaryValue: string;
   barValue?: number;
   secondaryValue?: string;
-  details?: { label: string; value: number | string }[];
+  /** `action` troca o número por um botão (ex.: abrir a lista de encontros daquela contagem). */
+  details?: { label: string; value: number | string; action?: ReactNode }[];
   /** Ação opcional no fim da linha (ex.: "Ver negócios" do card "Negócios fechados") — montada por quem usa o ranking, este componente só dá o lugar. */
   action?: ReactNode;
 };

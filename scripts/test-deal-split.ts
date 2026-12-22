@@ -10,6 +10,7 @@ import {
   computeDealShares,
   dealPartOf,
   equalSplit,
+  groupWonDelta,
   splitCentsByPercent,
   validateSplit,
   shareOfValue,
@@ -82,4 +83,12 @@ test("parte de cada pessoa: 250 mil em 50/50 = 125 mil pra cada, líquido e brut
   assert.deepEqual(dealPartOf("R", deal), { percent: 50, value: 125000, grossValue: 250000 });
   assert.equal(dealPartOf("X", deal), null, "quem não participa não tem parte");
   assert.deepEqual(dealPartOf("R", { ...deal, grossValue: null, participants: [] }), { percent: 100, value: 250000, grossValue: null });
+});
+
+test("total de um grupo: a venda conta uma vez, valendo só a parte de quem está nele", () => {
+  const deal = { ownerId: "R", value: 250000, grossValue: 500000, participants: [{ userId: "E", sharePercent: 40 }] };
+  assert.deepEqual(groupWonDelta(new Set(["R"]), deal), { count: 0, value: -100000, grossValue: -200000 }, "principal: tira a parte do outro");
+  assert.deepEqual(groupWonDelta(new Set(["E"]), deal), { count: 1, value: 100000, grossValue: 200000 }, "co-responsável: ganha a venda e a parte dele");
+  assert.deepEqual(groupWonDelta(new Set(["R", "E"]), deal), { count: 0, value: 0, grossValue: 0 }, "equipe com os dois: já está certo");
+  assert.deepEqual(groupWonDelta(new Set(["X"]), deal), { count: 0, value: 0, grossValue: 0 }, "quem não participa não muda");
 });

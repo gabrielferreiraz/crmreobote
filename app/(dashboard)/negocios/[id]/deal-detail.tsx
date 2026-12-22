@@ -5,10 +5,11 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { notifyDataChanged, useRefreshData } from "@/lib/data-changed";
-import { ArrowLeft, StickyNote, CircleDot, CheckCircle2, XCircle, Clock, Loader2, Pencil, Check, X, ThumbsUp, ThumbsDown, Trash2, User, Phone, MessageSquare, Mic, ChevronLeft, ChevronRight, Briefcase, CalendarCheck, UserCheck, Mail, ExternalLink, FileText, ListTodo, Plus, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, StickyNote, CircleDot, CheckCircle2, XCircle, Clock, Loader2, Pencil, Check, X, ThumbsUp, ThumbsDown, Trash2, User, Phone, MessageSquare, Mic, ChevronLeft, ChevronRight, Briefcase, CalendarCheck, UserCheck, Mail, ExternalLink, FileText, Plus, MoreHorizontal } from "lucide-react";
 import { formatCurrency, halfCurrencyValue, daysSince } from "@/lib/format";
 import { isStale } from "@/lib/stale";
 import { normalizePhoneNumber, toDialNumber } from "@/lib/phone-normalize";
+import { splitDealTitle } from "@/lib/deal-name";
 import { ACTIVITY_TABS, ACTIVITY_ICON, ACTIVITY_BODY_TEMPLATES, MEETING_OUTCOME_OPTIONS, CALL_OUTCOME_OPTIONS } from "@/lib/activity-icons";
 import { MeetingOutcomeDialog, type MeetingOutcomeResult } from "@/components/meeting-outcome-dialog";
 import { DealSplitSection, type DealSplitData } from "./deal-split-section";
@@ -24,7 +25,6 @@ import { CurrencyInput } from "@/components/currency-input";
 import { DatePicker } from "@/components/date-picker";
 import { TimePicker } from "@/components/time-picker";
 import { WhatsAppPanelTrigger } from "@/components/whatsapp-panel-trigger";
-import { ScheduleWhatsAppToggle, type ScheduleWhatsAppValue } from "@/components/schedule-whatsapp-toggle";
 import { appendDictatedText } from "@/lib/dictation";
 import { useVoiceTranscription } from "@/lib/use-voice-transcription";
 import type { MeetingInviteTask } from "@/components/meeting-invite-dialog";
@@ -41,7 +41,18 @@ import type { ProposalDTO } from "@/lib/proposals/types";
 import { trackUse } from "@/lib/feature-usage/track";
 import { CompleteRequiredFieldsDialog, type RequirableFieldValues } from "@/components/complete-required-fields-dialog";
 import type { RequirableDealField } from "@/lib/deal-required-fields";
-import { TaskCompanionSelect } from "@/components/task-companion-select";
+import { NextStepPicker, rememberNextStepType } from "@/components/deals/next-step-picker";
+import { ComposerSummary, type ComposerSummaryLine } from "@/components/deals/composer-summary";
+import { DealTasksCard } from "@/components/deals/deal-tasks-card";
+import { NextStepDialog } from "@/components/deals/next-step-dialog";
+import {
+  EMPTY_NEXT_STEP,
+  describeNextStep,
+  nextStepSubmitLabel,
+  nextStepTaskPayload,
+  shouldAskNextStepAfterCompletion,
+  type NextStep,
+} from "@/lib/deals/next-step";
 
 const COMPOSER_TABS = [...ACTIVITY_TABS, { type: "PROPOSAL", label: "Proposta", icon: FileText }];
 
@@ -279,14 +290,45 @@ type MemberOption = { id: string; name: string };
  * minúscula sem cartão nem avatar, pra não competir visualmente com as
  * atividades manuais (nota, ligação etc.), que são o conteúdo principal.
  */
+/**
+ * "Marcado para qua., 23/12 às 14:00" — o dia do COMPROMISSO, separado da data
+ * em que ele foi registrado (pedido do usuário, 12/2026). Sempre no fuso de
+ * Campo Grande. Tarefa sem horário fica salva às 00:00: mostra só o dia.
+ */
+function ScheduledForBadge({ at }: { at: string | Date }) {
+  const date = new Date(at);
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Campo_Grande",
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const time = `${get("hour")}:${get("minute")}`;
+  const day = `${get("weekday").replace(".", "")}, ${get("day")}/${get("month")}`;
+  const label = time === "00:00" ? day : `${day} às ${time}`;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand dark:bg-brand/15 dark:text-brand-hover">
+      <CalendarCheck className="h-3 w-3" strokeWidth={2.2} />
+      Marcado para {label}
+    </span>
+  );
+}
+
 function ActivityItem({
   activity,
   highlighted,
   canEdit,
   onConfirmDelete,
   onSave,
+  scheduledFor,
 }: {
   activity: Activity;
+  /** Dia/hora do compromisso, quando esta atividade é de uma tarefa agendada (visita marcada etc.). */
+  scheduledFor?: string | Date | null;
   highlighted: boolean;
   canEdit: boolean;
   onConfirmDelete: (activity: Activity) => void;
@@ -552,14 +594,18 @@ function ActivityItem({
             <div className="mt-1 hidden min-w-0 items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-500 lg:flex">
               <Avatar name={activity.user.name} src={activity.user.photoUrl} size="xs" />
               <span className="min-w-0 truncate">
-                {activity.user.name} · {new Date(activity.createdAt).toLocaleString("pt-BR")}
+                {activity.user.name} · {scheduledFor ? "Registrado em " : ""}
+                {new Date(activity.createdAt).toLocaleString("pt-BR")}
               </span>
+              {scheduledFor && <ScheduledForBadge at={scheduledFor} />}
             </div>
             <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-400 lg:hidden">
               <Avatar name={activity.user.name} src={activity.user.photoUrl} size="xs" />
               <span className="min-w-0 flex-1 truncate">
-                {activity.user.name} · {new Date(activity.createdAt).toLocaleString("pt-BR")}
+                {activity.user.name} · {scheduledFor ? "Registrado em " : ""}
+                {new Date(activity.createdAt).toLocaleString("pt-BR")}
               </span>
+              {scheduledFor && <ScheduledForBadge at={scheduledFor} />}
               <div className="flex shrink-0 items-center gap-0.5">
                 {activity.meetingOutcome && (
                   <span
@@ -729,28 +775,29 @@ export function DealDetail({
     stageName: string;
     missingFields: RequirableDealField[];
   } | null>(null);
-  const [dueDate, setDueDate] = useState("");
-  const [dueTime, setDueTime] = useState("");
-  // Só pedido (e só mandado pro servidor) quando activeTab é Videochamada/Visita
-  // E não tem Prazo preenchido — com Prazo, uma Task vai ser criada junto,
-  // e o resultado passa a ser perguntado só na CONCLUSÃO dela (ver
-  // MeetingOutcomeDialog mais abaixo), não aqui. Sem Prazo é um registro
-  // retroativo (algo que já aconteceu, sem tarefa futura pra "pendurar" a
-  // pergunta depois) — pergunta na hora, sem pré-seleção (era o próprio
-  // problema que essa mudança corrige: "Compareceu" marcado por padrão
-  // registrava comparecimento antes do encontro acontecer).
+  // Resultado de Videochamada/Visita registrada (algo que JÁ aconteceu) —
+  // pergunta na hora, sem pré-seleção ("Compareceu" marcado por padrão
+  // registrava comparecimento antes do encontro acontecer). Agendar o que
+  // ainda vai acontecer é pelo "Agendar" (nextStep), cuja tarefa pergunta
+  // o resultado só na conclusão (MeetingOutcomeDialog).
   const [meetingOutcome, setMeetingOutcome] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | null>(null);
   // Mesma ideia de meetingOutcome acima, pra aba Ligação (ver CallOutcome no
   // schema) — campo próprio porque o nome do campo que o servidor espera
   // também é diferente (callOutcome, não meetingOutcome).
   const [callOutcome, setCallOutcome] = useState<"ANSWERED" | "NOT_ANSWERED" | null>(null);
-  // Supervisor/colega pra ir junto na Visita/Videochamada (ver
-  // lib/task-companions.ts) — só pedido quando tem Prazo (é a Task com
-  // dueAt que fica reservada pra ele, ver findCompanionBlock).
-  const [companionId, setCompanionId] = useState("");
   // Id da Task VIDEO_CALL/VISIT/CALL sendo concluída — abre o
   // MeetingOutcomeDialog em vez de concluir direto (ver toggleTask).
   const [meetingOutcomeTaskId, setMeetingOutcomeTaskId] = useState<string | null>(null);
+  // "Agendar" (ver lib/deals/next-step.ts): a tarefa do próximo passo,
+  // agendada no mesmo clique do registro — ou sozinha, sem registro, quando a
+  // pessoa só quer agendar. Substituiu o antigo "Prazo/Horário" do formulário
+  // (duas formas de agendar no mesmo lugar confundiam).
+  const [nextStep, setNextStep] = useState<NextStep>(EMPTY_NEXT_STEP);
+  // Erro do último envio (ex.: acompanhante ocupado nesse horário).
+  const [composerError, setComposerError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  // Tarefa recém-concluída que deixou o negócio sem nada pendente — abre "E agora?".
+  const [askNextStepAfterTaskId, setAskNextStepAfterTaskId] = useState<string | null>(null);
   const [lossDialogOpen, setLossDialogOpen] = useState(false);
   const [wonDialogOpen, setWonDialogOpen] = useState(false);
   const [wonJobTitleDialogOpen, setWonJobTitleDialogOpen] = useState(false);
@@ -765,11 +812,6 @@ export function DealDetail({
   // Setado depois de criar/reagendar uma tarefa Videochamada com data definida —
   // abre o MeetingInviteDialog por cima (ver submitActivity/saveTask).
   const [meetingInviteTask, setMeetingInviteTask] = useState<MeetingInviteTask | null>(null);
-  // Toggle "Enviar mensagem agendada para o lead" na própria aba WhatsApp
-  // do registro rápido (ver ScheduleWhatsAppToggle/submitActivity) — troca o
-  // fluxo antigo (criar tarefa → modal separado perguntava depois) por uma
-  // decisão só, na hora de registrar.
-  const [scheduleWhatsApp, setScheduleWhatsApp] = useState<ScheduleWhatsAppValue>({ enabled: false, message: "" });
   const [chatOpen, setChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"activities" | "details">("activities");
   const [mobileComposerOpen, setMobileComposerOpen] = useState(false);
@@ -789,7 +831,13 @@ export function DealDetail({
   const whatsappDigits = normalizePhoneNumber(deal.contact.whatsapp) ?? phoneDigits;
   const directPhoneUrl = phoneDigits ? `tel:+${toDialNumber(phoneDigits)}` : null;
   const directWhatsAppUrl = whatsappDigits ? `https://wa.me/${toDialNumber(whatsappDigits)}` : null;
+  const { title: dealTitle, origin: dealOrigin } = splitDealTitle(deal.name, deal.contact.name);
   const pendingTasks = deal.tasks.filter((task) => !task.completedAt);
+  // Atividade criada junto com uma tarefa agendada (visita, ligação…) → dia do compromisso.
+  const scheduledForByActivity = new Map<string, string | Date>();
+  for (const task of deal.tasks) {
+    if (task.activityId && task.dueAt) scheduledForByActivity.set(task.activityId, task.dueAt);
+  }
   const pendingTasksCount = pendingTasks.length;
   const pendingActivityIds = new Set(
     pendingTasks.flatMap((task) => (task.activityId ? [task.activityId] : [])),
@@ -1188,6 +1236,56 @@ export function DealDetail({
     const res = await requestJson(`/api/tasks/${taskId}`, { method: "PUT", json: { completed } });
     refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
+    if (res.ok && completed) maybeAskNextStep(taskId);
+  }
+
+  function maybeAskNextStep(completedTaskId: string) {
+    if (!canEditDetails) return;
+    if (shouldAskNextStepAfterCompletion(deal.status, deal.tasks, completedTaskId)) {
+      setAskNextStepAfterTaskId(completedTaskId);
+    }
+  }
+
+  /** Cria a tarefa do próximo passo. Devolve null se deu certo, ou o motivo da recusa. */
+  async function scheduleNextStep(step: NextStep): Promise<string | null> {
+    if (!step.type) return null;
+    const res = await requestJson(
+      "/api/tasks",
+      {
+        method: "POST",
+        json: nextStepTaskPayload(step, { id: deal.id, contactId: deal.contact.id, ownerId: deal.owner.id }),
+      },
+      { silent: true, errorMessage: "Não foi possível agendar o próximo passo." },
+    );
+    if (!res.ok) return res.error;
+    rememberNextStepType(step.type);
+    trackUse("negocio.proximo-passo");
+    if (step.type === "WHATSAPP" && step.autoMessageEnabled && step.autoMessage.trim()) {
+      // Tarefa já criada: falha aqui só avisa (não devolve erro, senão um
+      // "tentar de novo" criaria a tarefa em dobro).
+      await requestJson(
+        `/api/tasks/${res.data.id}/schedule-message`,
+        { method: "POST", json: { message: step.autoMessage.trim() } },
+        { errorMessage: "O WhatsApp foi agendado, mas a mensagem automática não foi programada." },
+      );
+    }
+    if (step.type === "VIDEO_CALL") {
+      const created = res.data;
+      setMeetingInviteTask({
+        id: created.id,
+        title: created.title,
+        dueAt: created.dueAt,
+        contact: { id: deal.contact.id, name: deal.contact.name, phone: deal.contact.phone, whatsapp: deal.contact.whatsapp },
+        owner: { id: deal.owner.id, name: deal.owner.name },
+        ownerHasGoogleCalendarWriteAccess: !!created.ownerGoogleCalendarWriteConnected,
+      });
+    }
+    return null;
+  }
+
+  function changeNextStep(step: NextStep) {
+    setNextStep(step);
+    setComposerError(null);
   }
 
   async function resolveMeetingOutcome(result: MeetingOutcomeResult) {
@@ -1202,9 +1300,12 @@ export function DealDetail({
             ? { completed: true, callOutcome: result.outcome }
             : { completed: true, meetingOutcome: result.outcome },
     });
+    const resolvedTaskId = meetingOutcomeTaskId;
     setMeetingOutcomeTaskId(null);
     refreshData();
     if (res.ok) pushUndoToast(res.data?.undo);
+    // "Remarcou" já cria a tarefa nova da remarcação — não pergunta de novo.
+    if (res.ok && result.outcome !== "RESCHEDULED") maybeAskNextStep(resolvedTaskId);
   }
 
   async function deleteTask(taskId: string) {
@@ -1279,14 +1380,11 @@ export function DealDetail({
 
   function selectTab(type: string) {
     setActiveTab(type);
-    const template = ACTIVITY_BODY_TEMPLATES[type];
-    const isUntouched = !body.trim() || Object.values(ACTIVITY_BODY_TEMPLATES).includes(body);
-    if (isUntouched) setBody(template ?? "");
-    // Só faz sentido na aba WhatsApp — trocar de aba com o toggle ligado e
-    // meio composto deixaria estado "fantasma" esperando pra ser usado numa
-    // aba errada (ex.: Nota) na próxima vez que voltar pro WhatsApp.
-    if (type !== "WHATSAPP") setScheduleWhatsApp({ enabled: false, message: "" });
-    if (type !== "VIDEO_CALL" && type !== "VISIT") setCompanionId("");
+    // Os textos prontos antigos ("Ligação: ligar para o cliente sobre…")
+    // eram no futuro, do tempo do "Prazo" — o campo agora é um texto livre,
+    // então o exemplo vai só como dica (placeholder) e nada é preenchido.
+    if (Object.values(ACTIVITY_BODY_TEMPLATES).includes(body)) setBody("");
+    setComposerError(null);
   }
 
   useEffect(() => {
@@ -1294,99 +1392,92 @@ export function DealDetail({
     if (el) setTabIndicator({ left: el.offsetLeft, width: el.offsetWidth });
   }, [activeTab]);
 
+  const hasRecord = !!body.trim() && !Object.values(ACTIVITY_BODY_TEMPLATES).includes(body);
+  const recordTabLabel = ACTIVITY_TABS.find((t) => t.type === activeTab)?.label ?? "Atividade";
+  const recordOutcomeMissing =
+    hasRecord && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !meetingOutcome
+      ? `Falta escolher como foi a ${activeTab === "VISIT" ? "visita" : "videochamada"}`
+      : hasRecord && activeTab === "CALL" && !callOutcome
+        ? "Falta dizer se o cliente atendeu"
+        : null;
+  const step = nextStep.type ? nextStep : null;
+  const stepSummary = step ? describeNextStep(step) : null;
+  const composerSubmitDisabled =
+    saving || (!hasRecord && !step) || !!recordOutcomeMissing || (stepSummary !== null && !stepSummary.ready);
+  const composerSubmitLabel = nextStepSubmitLabel(step?.type ?? null, hasRecord);
+  const composerSummaryLines: ComposerSummaryLine[] = [];
+  if (hasRecord) {
+    composerSummaryLines.push(
+      recordOutcomeMissing
+        ? { kind: "missing", text: recordOutcomeMissing }
+        : { kind: "record", text: activeTab === "NOTE" ? "Salva a nota no histórico" : `Registra no histórico: ${recordTabLabel}` },
+    );
+  }
+  if (stepSummary) {
+    composerSummaryLines.push(
+      stepSummary.ready ? { kind: "schedule", text: `Agenda: ${stepSummary.text}` } : { kind: "missing", text: stepSummary.text },
+    );
+  }
+  if (!hasRecord && !step) {
+    composerSummaryLines.push({
+      kind: "idle",
+      text: "Escreva o que aconteceu, agende, ou os dois.",
+    });
+  }
+  if (composerError) composerSummaryLines.push({ kind: "error", text: composerError });
+
   async function submitActivity(e: React.FormEvent) {
     e.preventDefault();
-    if (!body.trim()) return;
+    // Enter no campo Título do próximo passo envia o formulário: dois Enter
+    // rápidos chegam antes de a tela redesenhar com o botão travado — a trava
+    // de verdade é o ref, senão o registro e a tarefa saíam em dobro.
+    if (composerSubmitDisabled || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await submitActivityOnce();
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  async function submitActivityOnce() {
     setSaving(true);
+    setComposerError(null);
 
-    const isMeetingOrVisit = activeTab === "VIDEO_CALL" || activeTab === "VISIT";
-    const isCallTab = activeTab === "CALL";
-    // Com Prazo, uma Task vai ser criada logo abaixo e o resultado passa a
-    // ser perguntado só na conclusão dela — PENDING aqui é só o estado
-    // inicial "aguardando" (Videochamada/Visita). Ligação não manda
-    // callOutcome nenhum nesse caso (fica null até a conclusão — ver
-    // CallOutcome no schema, não tem "PENDING" próprio). Sem Prazo não
-    // existe conclusão futura nenhuma pra perguntar depois, então usa o que
-    // foi escolhido no seletor.
-    // Registro da atividade falhou (sem permissão, sem internet): PARA aqui,
-    // mostra o motivo e mantém o texto digitado no campo — antes o formulário
-    // era limpo igual e a anotação sumia sem ter sido salva.
-    const activityRes = await requestJson(`/api/deals/${deal.id}/activities`, {
-      method: "POST",
-      json: isMeetingOrVisit
-        ? { type: activeTab, activityBody: body, meetingOutcome: dueDate ? "PENDING" : meetingOutcome }
-        : isCallTab
-          ? { type: activeTab, activityBody: body, ...(dueDate ? {} : { callOutcome }) }
-          : { type: activeTab, activityBody: body },
-    });
-    if (!activityRes.ok) {
-      setSaving(false);
-      return;
-    }
-    const activityId: string | undefined = isMeetingOrVisit || isCallTab ? activityRes.data?.id : undefined;
-
-    if (dueDate) {
-      const taskRes = await requestJson(
-        "/api/tasks",
-        {
-          method: "POST",
-          json: {
-            title: body,
-            type: activeTab,
-            dueAt: `${dueDate}T${dueTime || "00:00"}`,
-            dealId: deal.id,
-            contactId: deal.contact.id,
-            // Sempre o RESPONSÁVEL do negócio, nunca omitido — sem isso, POST
-            // /api/tasks (ver app/api/tasks/route.ts) cai no default
-            // `ownerId ?? userId`, ou seja, dono de QUEM ESTÁ LOGADO agora, não
-            // do negócio. Pra quem já é o próprio responsável não muda nada
-            // (os dois ids são iguais), mas Dono/Gerente/Supervisor abrindo o
-            // negócio de outro consultor pra registrar uma ligação/WhatsApp
-            // criava a tarefa em NOME PRÓPRIO — ela nunca aparecia na Agenda do
-            // consultor de verdade (relatado: "não fica em tarefas, fica sem
-            // nada"), e por não ser dele, os campos de prazo (dia/hora) do
-            // card na timeline do negócio também não ficavam editáveis depois.
-            ownerId: deal.owner.id,
-            activityId,
-            ...(isMeetingOrVisit && companionId ? { companionId } : {}),
-          },
-        },
-        { errorMessage: "A atividade foi registrada, mas a tarefa com prazo não foi criada." },
-      );
-      if (activeTab === "VIDEO_CALL" && taskRes.ok) {
-        const created = taskRes.data;
-        setMeetingInviteTask({
-          id: created.id,
-          title: created.title,
-          dueAt: created.dueAt,
-          contact: { id: deal.contact.id, name: deal.contact.name, phone: deal.contact.phone, whatsapp: deal.contact.whatsapp },
-          owner: { id: deal.owner.id, name: deal.owner.name },
-          ownerHasGoogleCalendarWriteAccess: !!created.ownerGoogleCalendarWriteConnected,
-        });
+    if (hasRecord) {
+      const isMeetingOrVisit = activeTab === "VIDEO_CALL" || activeTab === "VISIT";
+      // Falhou (sem permissão, sem internet): PARA aqui e mantém tudo que foi
+      // digitado — antes o formulário era limpo igual e a anotação sumia.
+      const activityRes = await requestJson(`/api/deals/${deal.id}/activities`, {
+        method: "POST",
+        json: isMeetingOrVisit
+          ? { type: activeTab, activityBody: body, meetingOutcome }
+          : activeTab === "CALL"
+            ? { type: activeTab, activityBody: body, callOutcome }
+            : { type: activeTab, activityBody: body },
+      });
+      if (!activityRes.ok) {
+        setSaving(false);
+        return;
       }
-      // Toggle "Enviar mensagem agendada" ligado (ver ScheduleWhatsAppToggle,
-      // logo abaixo no formulário) — mesmo endpoint que o fluxo antigo (modal
-      // separado) já usava, só que decidido de uma vez com o resto do
-      // registro, não numa pergunta à parte depois.
-      if (activeTab === "WHATSAPP" && taskRes.ok && scheduleWhatsApp.enabled && scheduleWhatsApp.message.trim()) {
-        const created = taskRes.data;
-        if (created.dueAt && new Date(created.dueAt) > new Date()) {
-          await requestJson(
-            `/api/tasks/${created.id}/schedule-message`,
-            { method: "POST", json: { message: scheduleWhatsApp.message.trim() } },
-            { errorMessage: "A tarefa foi criada, mas a mensagem de WhatsApp não foi agendada." },
-          );
-        }
+      // Registro salvo: limpa já, para um erro no agendamento abaixo não fazer
+      // a pessoa registrar de novo (o botão passa a ser só "Agendar …").
+      setBody("");
+      setMeetingOutcome(null);
+      setCallOutcome(null);
+    }
+
+    if (step) {
+      const err = await scheduleNextStep(step);
+      if (err) {
+        setComposerError(hasRecord ? `O registro foi salvo, mas o agendamento falhou: ${err}` : err);
+        setSaving(false);
+        refreshData();
+        return;
       }
     }
 
-    setBody("");
-    setDueDate("");
-    setDueTime("");
-    setMeetingOutcome(null);
-    setCallOutcome(null);
-    setCompanionId("");
-    setScheduleWhatsApp({ enabled: false, message: "" });
+    setNextStep(EMPTY_NEXT_STEP);
     setSaving(false);
     setMobileComposerOpen(false);
     refreshData();
@@ -1446,12 +1537,19 @@ export function DealDetail({
         <div className="min-w-0">
           <div className="min-w-0">
             <div className="min-w-0">
-              <h1 className="break-words text-[19px] font-bold leading-6 text-neutral-950 dark:text-white">{deal.name}</h1>
-              {deal.value != null && (
-                <span className="mt-1 block text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {formatCurrency(deal.value)}
-                </span>
-              )}
+              <h1 className="break-words text-[19px] font-bold leading-6 text-neutral-950 dark:text-white">{dealTitle}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {deal.value != null && (
+                  <span className="text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {formatCurrency(deal.value)}
+                  </span>
+                )}
+                {dealOrigin && (
+                  <span className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
+                    {dealOrigin}
+                  </span>
+                )}
+              </div>
             </div>
             <Link
               href={`/clientes/${deal.contact.id}?fromDeal=${deal.id}`}
@@ -1687,11 +1785,16 @@ export function DealDetail({
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-                {deal.name}
+                {dealTitle}
               </h1>
               {deal.value != null && (
                 <span className="inline-flex shrink-0 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400">
                   {formatCurrency(deal.value)}
+                </span>
+              )}
+              {dealOrigin && (
+                <span className="inline-flex shrink-0 items-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
+                  {dealOrigin}
                 </span>
               )}
             </div>
@@ -1919,92 +2022,74 @@ export function DealDetail({
             {activeTab === "PROPOSAL" ? (
               <ProposalsCard dealId={deal.id} proposals={proposals} defaultDescription={defaultProposalDescription} embedded />
             ) : (
-            <form onSubmit={submitActivity} className="space-y-2">
-              <div className="space-y-1.5">
-                {/* Pílula com rótulo de texto — não cabia mais discreta num
-                    canto do textarea (era só ícone antes); em fileira
-                    própria, alinhada à direita, fica visível sem competir
-                    com o texto digitado. */}
+            <form onSubmit={submitActivity} className="space-y-4">
+              <div className="space-y-2">
                 <div className="flex justify-end">
                   <VoiceInputButton onResult={bodyDictation.onResult} onInterimResult={bodyDictation.onInterimResult} />
                 </div>
                 <textarea
+                  id="deal-composer-body"
+                  aria-label="Texto da atividade"
                   value={bodyDictation.value}
                   onChange={(e) => setBody(e.target.value)}
-                  placeholder="O que foi feito e qual o próximo passo?"
+                  placeholder="Escreva aqui… (pode deixar em branco se for só agendar)"
                   rows={3}
                   className="field-input"
                 />
+                {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
+                    {MEETING_OUTCOME_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setMeetingOutcome(opt.value)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                            meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {activeTab === "CALL" && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
+                    {CALL_OUTCOME_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setCallOutcome(opt.value)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                            callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">Resultado:</span>
-                  {MEETING_OUTCOME_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setMeetingOutcome(opt.value)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                          meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {activeTab === "CALL" && !dueDate && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">Resultado:</span>
-                  {CALL_OUTCOME_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setCallOutcome(opt.value)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                          callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && dueDate && (
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-neutral-700 dark:text-neutral-400">Levar alguém junto (opcional)</label>
-                  <TaskCompanionSelect value={companionId} onChange={setCompanionId} ownerId={deal.owner.id} />
-                </div>
-              )}
-              <div className="flex items-end justify-between gap-3">
-                <div className="flex gap-2">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-neutral-700 dark:text-neutral-400">Prazo</label>
-                    <DatePicker value={dueDate} onChange={setDueDate} className="px-2 py-1 text-xs" />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-neutral-700 dark:text-neutral-400">Horário</label>
-                    <TimePicker value={dueTime} onChange={setDueTime} disabled={!dueDate} className="px-2 py-1 text-xs" />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={
-                    saving ||
-                    !body.trim() ||
-                    ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome) ||
-                    (activeTab === "CALL" && !dueDate && !callOutcome)
-                  }
-                  className="btn-primary btn-sm shrink-0"
-                >
+              <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                <NextStepPicker
+                  value={nextStep}
+                  onChange={changeNextStep}
+                  contactName={deal.contact.name}
+                  ownerId={deal.owner.id}
+                />
+              </div>
+              <div className="flex items-end justify-between gap-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                <ComposerSummary lines={composerSummaryLines} />
+                <button type="submit" disabled={composerSubmitDisabled} className="btn-primary btn-sm shrink-0">
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.5} />}
                   {saving ? (
                     <span className="inline-flex items-center gap-1">
@@ -2012,13 +2097,10 @@ export function DealDetail({
                       <LoadingDots />
                     </span>
                   ) : (
-                    "Registrar"
+                    composerSubmitLabel
                   )}
                 </button>
               </div>
-              {activeTab === "WHATSAPP" && (
-                <ScheduleWhatsAppToggle value={scheduleWhatsApp} onChange={setScheduleWhatsApp} disabled={!dueDate} />
-              )}
             </form>
             )}
           </div>
@@ -2031,6 +2113,7 @@ export function DealDetail({
               <ActivityItem
                 key={activity.id}
                 activity={activity}
+                scheduledFor={scheduledForByActivity.get(activity.id) ?? null}
                 highlighted={highlightedActivityId === activity.id}
                 canEdit={canEditActivity(activity)}
                 onConfirmDelete={confirmDeleteActivity}
@@ -2085,62 +2168,16 @@ export function DealDetail({
                   <WhatsAppPanelTrigger onOpen={() => setChatOpen(true)} hasUnread={hasUnreadWhatsApp} />
                 )}
 
-                <div className="card space-y-3 p-4 text-sm border border-neutral-200 dark:border-neutral-800/80 shadow-sm">
-                  <div className="flex items-center justify-between gap-2 border-b border-neutral-100 pb-2.5 dark:border-neutral-800">
-                    <div className="flex items-center gap-2">
-                      <CalendarCheck className="h-4 w-4 text-brand" strokeWidth={2} />
-                      <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">Tarefas</h3>
-                    </div>
-                    {deal.tasks.length > 0 && (
-                      <span className="rounded-full bg-brand/10 border border-brand/20 px-2 py-0.5 text-[11px] font-bold text-brand dark:bg-brand/25 dark:border-brand/40 dark:text-brand-hover">
-                        {deal.tasks.filter((t) => !t.completedAt).length} pendente(s)
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    {deal.tasks.length === 0 && (
-                      <p className="text-xs text-neutral-400 dark:text-neutral-500">
-                        Nenhuma tarefa. Defina um prazo ao registrar uma atividade para criar uma.
-                      </p>
-                    )}
-                    {deal.tasks.map((task) => (
-                      <div
-                        key={task.id}
-                        id={`task-${task.id}`}
-                        className={`group -mx-1.5 flex items-start gap-1 rounded-md px-1.5 py-0.5 text-xs ${
-                          highlightedTaskId === task.id ? "animate-highlight-once" : ""
-                        }`}
-                      >
-                        <label className="flex min-w-0 flex-1 items-start gap-2">
-                          <input
-                            type="checkbox"
-                            checked={!!task.completedAt}
-                            onChange={(e) => toggleTask(task.id, e.target.checked)}
-                            className="mt-0.5 accent-neutral-900 dark:accent-white"
-                          />
-                          <span className={task.completedAt ? "text-neutral-400 dark:text-neutral-500 line-through" : "text-neutral-700 dark:text-neutral-300"}>
-                            {task.title}
-                            {task.dueAt && (
-                              <span className="ml-1 text-neutral-400 dark:text-neutral-500">
-                                · Prazo: {new Date(task.dueAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                              </span>
-                            )}
-                          </span>
-                        </label>
-                        {canEditDetails && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingTask(task)}
-                            className="icon-btn h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100"
-                            aria-label="Editar tarefa"
-                          >
-                            <Pencil className="h-3 w-3" strokeWidth={2} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <DealTasksCard
+                  tasks={deal.tasks}
+                  highlightedTaskId={highlightedTaskId}
+                  canEdit={canEditDetails}
+                  onToggle={toggleTask}
+                  onEdit={(taskId) => {
+                    const task = deal.tasks.find((t) => t.id === taskId);
+                    if (task) setEditingTask(task);
+                  }}
+                />
 
                 <div className="card space-y-3 p-4 text-sm border border-neutral-200 dark:border-neutral-800/80 shadow-sm">
                   <div className="flex items-center gap-2 border-b border-neutral-100 pb-2.5 dark:border-neutral-800">
@@ -2339,60 +2376,17 @@ export function DealDetail({
         {mobileTab === "activities" ? (
           <div className="animate-bubble-in">
             {pendingTasksCount > 0 && (
-              <section className="border-b border-neutral-200/80 dark:border-white/[0.08]">
-                <div className="flex min-h-10 items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                  <ListTodo className="h-4 w-4 text-amber-600 dark:text-amber-400" strokeWidth={2} />
-                  <span className="flex-1">Pendentes</span>
-                  <span className="text-[11px] font-medium tabular-nums text-neutral-400 dark:text-neutral-500">
-                    {pendingTasksCount}
-                  </span>
-                </div>
-                <div className="divide-y divide-neutral-100 dark:divide-white/[0.06]">
-                  {pendingTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      id={`task-${task.id}`}
-                      className={`group flex min-h-16 items-start gap-3 py-3 ${
-                        highlightedTaskId === task.id ? "animate-highlight-once" : ""
-                      }`}
-                    >
-                      <label className="flex min-w-0 flex-1 items-start gap-3">
-                        <input
-                          type="checkbox"
-                          checked={false}
-                          onChange={() => toggleTask(task.id, true)}
-                          className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
-                        />
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium leading-snug text-neutral-800 dark:text-neutral-100">
-                            {task.title}
-                          </span>
-                          <span className="mt-1 flex items-center gap-1 text-[11px] text-neutral-400 dark:text-neutral-500">
-                            <Clock className="h-3 w-3" />
-                            {task.dueAt
-                              ? new Date(task.dueAt).toLocaleString("pt-BR", {
-                                  day: "2-digit",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : "Sem prazo"}
-                          </span>
-                        </span>
-                      </label>
-                      {canEditDetails && (
-                        <button
-                          type="button"
-                          onClick={() => setEditingTask(task)}
-                          className="icon-btn shrink-0 text-neutral-400 dark:text-neutral-500"
-                          aria-label="Editar atividade pendente"
-                        >
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+              <section className="border-b border-neutral-200/80 py-3 dark:border-white/[0.08]">
+                <DealTasksCard
+                  tasks={deal.tasks}
+                  highlightedTaskId={highlightedTaskId}
+                  canEdit={canEditDetails}
+                  onToggle={toggleTask}
+                  onEdit={(taskId) => {
+                    const task = deal.tasks.find((t) => t.id === taskId);
+                    if (task) setEditingTask(task);
+                  }}
+                />
               </section>
             )}
 
@@ -2434,92 +2428,75 @@ export function DealDetail({
               {activeTab === "PROPOSAL" ? (
                 <ProposalsCard dealId={deal.id} proposals={proposals} defaultDescription={defaultProposalDescription} embedded />
               ) : (
-              <form onSubmit={submitActivity} className="space-y-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                      Registro de {ACTIVITY_TABS.find((t) => t.type === activeTab)?.label.toLowerCase()}
-                    </span>
+              <form onSubmit={submitActivity} className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex justify-end">
                     <VoiceInputButton onResult={bodyDictation.onResult} onInterimResult={bodyDictation.onInterimResult} />
                   </div>
                   <textarea
+                    id="deal-composer-body-mobile"
+                    aria-label="Texto da atividade"
                     ref={mobileTextareaRef}
                     value={bodyDictation.value}
                     onChange={(e) => setBody(e.target.value)}
-                    placeholder="O que foi feito e qual o próximo passo? (ou ditar por voz)"
+                    placeholder="Escreva aqui… (pode deixar em branco se for só agendar)"
                     rows={3}
                     className="field-input text-sm"
                   />
+                  {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
+                      {MEETING_OUTCOME_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setMeetingOutcome(opt.value)}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                              meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {activeTab === "CALL" && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
+                      {CALL_OUTCOME_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setCallOutcome(opt.value)}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                              callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Resultado:</span>
-                    {MEETING_OUTCOME_OPTIONS.map((opt) => {
-                      const Icon = opt.icon;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setMeetingOutcome(opt.value)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                            meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {activeTab === "CALL" && !dueDate && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Resultado:</span>
-                    {CALL_OUTCOME_OPTIONS.map((opt) => {
-                      const Icon = opt.icon;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setCallOutcome(opt.value)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                            callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && dueDate && (
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Levar alguém junto (opcional)</label>
-                    <TaskCompanionSelect value={companionId} onChange={setCompanionId} ownerId={deal.owner.id} />
-                  </div>
-                )}
-                <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="flex gap-2">
-                    <div className="space-y-1 flex-1 sm:flex-initial">
-                      <label className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Prazo da próxima ação</label>
-                      <DatePicker value={dueDate} onChange={setDueDate} className="w-full px-2 py-1.5 text-xs" />
-                    </div>
-                    <div className="space-y-1 w-24">
-                      <label className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Horário</label>
-                      <TimePicker value={dueTime} onChange={setDueTime} disabled={!dueDate} className="w-full px-2 py-1.5 text-xs" />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={
-                      saving ||
-                      !body.trim() ||
-                      ((activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !dueDate && !meetingOutcome) ||
-                      (activeTab === "CALL" && !dueDate && !callOutcome)
-                    }
-                    className="btn-primary w-full py-2.5 text-sm font-semibold sm:w-auto sm:py-1.5"
-                  >
+                <div className="border-t border-neutral-200/80 pt-4 dark:border-white/[0.08]">
+                  <NextStepPicker
+                    value={nextStep}
+                    onChange={changeNextStep}
+                    contactName={deal.contact.name}
+                    ownerId={deal.owner.id}
+                  />
+                </div>
+                <div className="space-y-3 border-t border-neutral-200/80 pt-3 dark:border-white/[0.08]">
+                  <ComposerSummary lines={composerSummaryLines} />
+                  <button type="submit" disabled={composerSubmitDisabled} className="btn-primary w-full py-2.5 text-sm font-semibold">
                     {saving && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />}
                     {saving ? (
                       <span className="inline-flex items-center gap-1">
@@ -2527,13 +2504,10 @@ export function DealDetail({
                         <LoadingDots />
                       </span>
                     ) : (
-                      "Registrar Atividade"
+                      composerSubmitLabel
                     )}
                   </button>
                 </div>
-                {activeTab === "WHATSAPP" && (
-                  <ScheduleWhatsAppToggle value={scheduleWhatsApp} onChange={setScheduleWhatsApp} disabled={!dueDate} />
-                )}
               </form>
               )}
             </div>
@@ -2547,6 +2521,7 @@ export function DealDetail({
                 <ActivityItem
                   key={activity.id}
                   activity={activity}
+                  scheduledFor={scheduledForByActivity.get(activity.id) ?? null}
                   highlighted={highlightedActivityId === activity.id}
                   canEdit={canEditActivity(activity)}
                   onConfirmDelete={confirmDeleteActivity}
@@ -3036,6 +3011,22 @@ export function DealDetail({
           })()}
           onResolve={resolveMeetingOutcome}
           onClose={() => setMeetingOutcomeTaskId(null)}
+        />
+      )}
+
+      {askNextStepAfterTaskId && (
+        <NextStepDialog
+          contactName={deal.contact.name}
+          ownerId={deal.owner.id}
+          onSchedule={async (step) => {
+            const err = await scheduleNextStep(step);
+            if (!err) {
+              setAskNextStepAfterTaskId(null);
+              refreshData();
+            }
+            return err;
+          }}
+          onClose={() => setAskNextStepAfterTaskId(null)}
         />
       )}
 

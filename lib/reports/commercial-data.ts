@@ -15,7 +15,7 @@
 
 import { prisma, prismaRaw } from "@/lib/prisma";
 import { Prisma } from "@/app/generated/prisma/client";
-import { wonSplitAdjustments } from "@/lib/deals/split";
+import { scopeWonDeltas, sumWonDeltas, wonSplitAdjustments } from "@/lib/deals/split";
 import { formatCurrency, daysSince, formatDuration } from "@/lib/format";
 import { getDealScope, scopeWhere, whatsappScopeWhere, type DealScope } from "@/lib/team-scope";
 import { runWithTenant, setTenantOnTx } from "@/lib/tenant-context";
@@ -371,6 +371,7 @@ export async function getCommercialReportData(params: {
     compareLostByReason,
     orgCreditTypes,
     proposalsBySenderStatus,
+    splitDeltas,
   ] = await Promise.all([
     activePipeline && loadFunnel
       ? prisma.deal.groupBy({
@@ -594,10 +595,25 @@ export async function getCommercialReportData(params: {
       },
       _count: true,
     }) : Promise.resolve([]),
+    // Vendas divididas: as consultas acima contam pelo responsável principal
+    // com valor cheio; com pessoa/equipe no recorte, estas correções fazem a
+    // venda valer só a parte de quem está nele (ver lib/deals/split.ts). Sem
+    // funil nem data aqui: cada bloco abaixo aplica os seus.
+    scopeWonDeltas({ organizationId, scope: effectiveScope, filters: tagFilter }),
   ]);
 
+  const inWindow = (date: Date | null, from: Date | null, to: Date | null) =>
+    (!from || (date !== null && date >= from)) && (!to || (date !== null && date <= to));
+  const splitInPipeline = splitDeltas.filter((d) => !pipelineFilter.pipelineId || d.pipelineId === pipelineFilter.pipelineId);
+  const splitInPeriod = splitInPipeline.filter((d) => inWindow(d.closedAt, rangeFrom, rangeTo));
+  const splitInCompare = comparePeriod
+    ? splitInPipeline.filter((d) => inWindow(d.closedAt, comparePeriod.from, comparePeriod.to))
+    : [];
+  const splitTotals = sumWonDeltas(splitInPeriod);
+  const compareSplitTotals = sumWonDeltas(splitInCompare);
+
   const openCount = openByOwner.reduce((sum, row) => sum + row._count, 0);
-  const wonCount = wonByOwner.reduce((sum, w) => sum + w._count, 0);
+  const wonCount = wonByOwner.reduce((sum, w) => sum + w._count, 0) + splitTotals.count;
   const lostCount = lostByOwner.reduce((sum, l) => l._count + sum, 0);
 
   // "Comparar período" (compareData) é montado mais abaixo — junta os
@@ -605,9 +621,9 @@ export async function getCommercialReportData(params: {
   // compareWonCount/compareWonTotalValue/compareClosedCount ficam guardados
   // aqui, mesmo formato que closedCount/winRate/avgWonValue do período atual
   // logo abaixo — nunca duas fórmulas divergentes pra a "mesma" métrica.
-  const compareWonCount = compareWonAgg?._count ?? 0;
-  const compareWonTotalValue = compareWonAgg?._sum.value != null ? Number(compareWonAgg._sum.value) : 0;
-  const compareWonGrossTotalValue = compareWonAgg?._sum.grossValue != null ? Number(compareWonAgg._sum.grossValue) : 0;
+  const compareWonCount = (compareWonAgg?._count ?? 0) + compareSplitTotals.count;
+  const compareWonTotalValue = Number(compareWonAgg?._sum.value ?? 0) + compareSplitTotals.value;
+  const compareWonGrossTotalValue = Number(compareWonAgg?._sum.grossValue ?? 0) + compareSplitTotals.grossValue;
   const compareClosedCount = compareWonCount + compareLostCount;
 
   // Só conta negócio já decidido (ganho ou perdido) — um negócio ainda em
@@ -616,11 +632,11 @@ export async function getCommercialReportData(params: {
   const closedCount = wonCount + lostCount;
   const winRate = closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : 0;
 
-  const wonTotalValue = wonByOwner.reduce((sum, w) => sum + (w._sum.value ? Number(w._sum.value) : 0), 0);
+  const wonTotalValue = wonByOwner.reduce((sum, w) => sum + (w._sum.value ? Number(w._sum.value) : 0), 0) + splitTotals.value;
   // Vendas brutas — mesmo agrupamento de wonTotalValue (líquido), só somando
   // grossValue em vez de value. Pedido explícito: card "Vendas brutas" ao
   // lado de "Vendas líquidas" na Visão geral.
-  const wonGrossTotalValue = wonByOwner.reduce((sum, w) => sum + (w._sum.grossValue ? Number(w._sum.grossValue) : 0), 0);
+  const wonGrossTotalValue = wonByOwner.reduce((sum, w) => sum + (w._sum.grossValue ? Number(w._sum.grossValue) : 0), 0) + splitTotals.grossValue;
   const openTotalValue = openByOwner.reduce((sum, o) => sum + (o._sum.value ? Number(o._sum.value) : 0), 0);
   const avgWonValue = wonCount > 0 ? wonTotalValue / wonCount : 0;
 
@@ -658,7 +674,7 @@ export async function getCommercialReportData(params: {
     }
     return extraColors.get(key)!;
   }
-  function bucketCreditType(rows: { creditType: string | null; _count: number; _sum: { value: Prisma.Decimal | null } }[]) {
+  function bucketCreditType(rows: { creditType: string | null; _count: number; _sum: { value: Prisma.Decimal | number | null } }[]) {
     const totals = new Map<string, { count: number; value: number }>();
     for (const c of rows) {
       // Sem "Outros" genérico: valor vazio vira "Sem tipo informado" e um
@@ -673,8 +689,9 @@ export async function getCommercialReportData(params: {
     }
     return totals;
   }
-  const creditTypeTotals = bucketCreditType(wonByCreditType);
-  const compareCreditTypeTotals = bucketCreditType(compareWonByCreditType);
+  const toCreditTypeRow = (d: (typeof splitDeltas)[number]) => ({ creditType: d.creditType, _count: d.count, _sum: { value: d.value } });
+  const creditTypeTotals = bucketCreditType([...wonByCreditType, ...(loadSales ? splitInPeriod.map(toCreditTypeRow) : [])]);
+  const compareCreditTypeTotals = bucketCreditType([...compareWonByCreditType, ...(loadSales ? splitInCompare.map(toCreditTypeRow) : [])]);
   const creditTypeBreakdown = Array.from(creditTypeTotals.entries())
     .map(([key, t]) => ({
       key,
@@ -694,6 +711,13 @@ export async function getCommercialReportData(params: {
 
   const stageMovementCounts = aggregateFunnelMovements(activePipeline?.stages ?? [], funnelMovementActivities);
   const closedStageCounts = new Map(funnelClosedByStage.map((row) => [`${row.status}:${row.stageId}`, row._count]));
+  if (activePipeline && loadFunnel) {
+    for (const d of splitDeltas) {
+      if (d.count === 0 || d.pipelineId !== activePipeline.id || !inWindow(d.closedAt, rangeFrom, rangeTo)) continue;
+      const key = `WON:${d.stageId}`;
+      closedStageCounts.set(key, (closedStageCounts.get(key) ?? 0) + d.count);
+    }
+  }
   const stageData = (activePipeline?.stages ?? []).map((stage) => {
     const match = stageValues.find((s) => s.stageId === stage.id);
     return {
@@ -1282,8 +1306,12 @@ export async function getCommercialReportData(params: {
   // nenhum ao servidor por nível de zoom (ver componente). wonDealsForTrend
   // já é a mesma consulta (linha por negócio, não pré-agregada), então isso
   // não é uma query a mais, só um segundo agrupamento em cima dela.
+  const trendRows = [
+    ...wonDealsForTrend,
+    ...(loadSummary || loadFunnel ? splitInPipeline.filter((d) => inWindow(d.closedAt, trendQueryStart, trendQueryEnd)) : []),
+  ];
   const revenueTrendDailyBuckets = buildDailyBuckets(trendStart, trendEnd);
-  for (const deal of wonDealsForTrend) {
+  for (const deal of trendRows) {
     if (!deal.closedAt) continue;
     const parts = getBrazilParts(deal.closedAt);
     const bucket = findBucket(revenueTrendDailyBuckets, true, parts);
@@ -1294,7 +1322,7 @@ export async function getCommercialReportData(params: {
   // Série acumulada do ano (Jan → mês atual) reaproveitando a mesma consulta wonDealsForTrend.
   const revenueTrendYtdBuckets = loadFunnel ? buildDailyBuckets(ytdStart, ytdEnd) : [];
   if (loadFunnel) {
-    for (const deal of wonDealsForTrend) {
+    for (const deal of trendRows) {
       if (!deal.closedAt) continue;
       const parts = getBrazilParts(deal.closedAt);
       const bucket = findBucket(revenueTrendYtdBuckets, true, parts);
@@ -1379,7 +1407,7 @@ export async function getCommercialReportData(params: {
   // (cada uma com o próprio custo de round-trip, ver comentário em
   // lib/deals/list-query.ts sobre o preço de cada transação de RLS) — juntar
   // num Promise.all corta esse tempo pro maior dos três, não a soma deles.
-  const [reasonsList, jobTitleAgg, dealThreads] = await Promise.all([
+  const [reasonsList, jobTitleAgg, sourceAgg, dealThreads] = await Promise.all([
     (loadSummary || loadFunnel) ? prisma.lossReason.findMany({
       where: { id: { in: reasonIds } },
       select: { id: true, label: true },
@@ -1389,6 +1417,33 @@ export async function getCommercialReportData(params: {
       return tx.$queryRaw<{ label: string; won: number; lost: number; wonValue: Prisma.Decimal }[]>`
         SELECT
           COALESCE(NULLIF(c."jobTitle", ''), 'Sem cargo cadastrado') AS label,
+          COUNT(*) FILTER (WHERE d.status = 'WON')::int AS won,
+          COUNT(*) FILTER (WHERE d.status = 'LOST')::int AS lost,
+          COALESCE(SUM(d.value) FILTER (WHERE d.status = 'WON'), 0) AS "wonValue"
+        FROM "Deal" d
+        JOIN "Contact" c ON c.id = d."contactId"
+        WHERE d."organizationId" = ${organizationId}
+          AND d.status IN ('WON', 'LOST')
+          ${ownerFilterSql}
+          ${pipelineFilterSql}
+          ${tagFilterSql}
+          ${rangeFrom ? Prisma.sql`AND d."closedAt" >= ${rangeFrom}` : Prisma.empty}
+          ${rangeTo ? Prisma.sql`AND d."closedAt" <= ${rangeTo}` : Prisma.empty}
+        GROUP BY 1
+      `;
+    }) : Promise.resolve([] as { label: string; won: number; lost: number; wonValue: Prisma.Decimal }[]),
+    // Mesma consulta de cima, agrupando por ORIGEM do lead (Contact.source —
+    // texto livre, casado contra a lista editável em configuracoes/origens)
+    // em vez de cargo. Pedido do usuário (12/2026): ver de onde vêm as
+    // VENDAS, não só os contatos — "algo fácil", por isso reaproveita 100%
+    // do desenho do cargo acima (mesma consulta, mesmo formato de linha,
+    // mesmo componente de UI — ver JobTitleRanking em page.tsx), sem
+    // categoria nova nenhuma por cima da origem já existente.
+    loadFunnel ? prismaRaw.$transaction(async (tx) => {
+      await setTenantOnTx(tx, organizationId);
+      return tx.$queryRaw<{ label: string; won: number; lost: number; wonValue: Prisma.Decimal }[]>`
+        SELECT
+          COALESCE(NULLIF(c."source", ''), 'Sem origem cadastrada') AS label,
           COUNT(*) FILTER (WHERE d.status = 'WON')::int AS won,
           COUNT(*) FILTER (WHERE d.status = 'LOST')::int AS lost,
           COALESCE(SUM(d.value) FILTER (WHERE d.status = 'WON'), 0) AS "wonValue"
@@ -1436,12 +1491,35 @@ export async function getCommercialReportData(params: {
     .sort((a, b) => b.count - a.count);
   const maxLossCount = Math.max(1, ...lossBreakdown.map((l) => l.count));
 
-  const jobTitleBreakdown = jobTitleAgg
+  const jobTitleTotals = new Map(jobTitleAgg.map((row) => [row.label, { ...row, wonValue: Number(row.wonValue) }]));
+  for (const d of loadFunnel ? splitInPeriod : []) {
+    const label = d.jobTitle || "Sem cargo cadastrado";
+    const row = jobTitleTotals.get(label) ?? { label, won: 0, lost: 0, wonValue: 0 };
+    jobTitleTotals.set(label, { ...row, won: row.won + d.count, wonValue: row.wonValue + d.value });
+  }
+  const jobTitleBreakdown = Array.from(jobTitleTotals.values())
     .map((row) => ({
       label: row.label,
       won: row.won,
       lost: row.lost,
-      wonValue: Number(row.wonValue),
+      wonValue: row.wonValue,
+      winRate: row.won + row.lost > 0 ? Math.round((row.won / (row.won + row.lost)) * 100) : 0,
+    }))
+    .sort((a, b) => b.won + b.lost - (a.won + a.lost));
+
+  // Mesma montagem de jobTitleBreakdown acima, por origem do lead.
+  const sourceTotals = new Map(sourceAgg.map((row) => [row.label, { ...row, wonValue: Number(row.wonValue) }]));
+  for (const d of loadFunnel ? splitInPeriod : []) {
+    const label = d.source || "Sem origem cadastrada";
+    const row = sourceTotals.get(label) ?? { label, won: 0, lost: 0, wonValue: 0 };
+    sourceTotals.set(label, { ...row, won: row.won + d.count, wonValue: row.wonValue + d.value });
+  }
+  const sourceBreakdown = Array.from(sourceTotals.values())
+    .map((row) => ({
+      label: row.label,
+      won: row.won,
+      lost: row.lost,
+      wonValue: row.wonValue,
       winRate: row.won + row.lost > 0 ? Math.round((row.won / (row.won + row.lost)) * 100) : 0,
     }))
     .sort((a, b) => b.won + b.lost - (a.won + a.lost));
@@ -2170,6 +2248,7 @@ export async function getCommercialReportData(params: {
     lossBreakdown,
     maxLossCount,
     jobTitleBreakdown,
+    sourceBreakdown,
     whatsappInstances,
     connectedEvolutionCount,
     instabilityRows,

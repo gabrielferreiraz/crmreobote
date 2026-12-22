@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Plus, X } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { requestJson } from "@/lib/client-request";
@@ -125,6 +125,7 @@ export function NewDealProvider({
   const loadedAtRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const router = useRouter();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -205,6 +206,9 @@ export function NewDealProvider({
     setCreatedDeal(deal);
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setCreatedDeal(null), 5000);
+    // Pedido do usuário (12/2026): criou o negócio, já abre a tela dele. O
+    // aviso "Negócio criado" continua por alguns segundos como confirmação.
+    router.push(`/negocios/${deal.id}`);
   }
 
   const contextValue = useMemo(
@@ -257,9 +261,6 @@ export function NewDealProvider({
             <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Negócio criado</p>
             <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{createdDeal.name}</p>
           </div>
-          <Link href={`/negocios/${createdDeal.id}`} onClick={() => setCreatedDeal(null)} className="btn-ghost text-xs">
-            Abrir
-          </Link>
         </div>
       )}
     </NewDealContext.Provider>

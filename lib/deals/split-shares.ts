@@ -75,6 +75,27 @@ export function dealPartOf(
 }
 
 /**
+ * Quanto falta somar num total agrupado por responsável PRINCIPAL (1 venda,
+ * valor cheio) pra ele virar o total de um GRUPO de pessoas: a venda conta uma
+ * vez só se alguém do grupo participa, valendo a soma das partes dele. Se todos
+ * os responsáveis estão no grupo (ex.: a equipe inteira), a correção é zero.
+ */
+export function groupWonDelta(
+  group: ReadonlySet<string>,
+  deal: { ownerId: string; value: number; grossValue: number; participants: SplitParticipantInput[] },
+): { count: number; value: number; grossValue: number } {
+  const percent = computeDealShares(deal.ownerId, deal.participants)
+    .filter((s) => group.has(s.userId))
+    .reduce((sum, s) => sum + s.percent, 0);
+  const alreadyCounted = group.has(deal.ownerId);
+  return {
+    count: percent > 0 && !alreadyCounted ? 1 : 0,
+    value: shareOfValue(deal.value, percent) - (alreadyCounted ? deal.value : 0),
+    grossValue: shareOfValue(deal.grossValue, percent) - (alreadyCounted ? deal.grossValue : 0),
+  };
+}
+
+/**
  * Reparte `totalCents` entre as pessoas pela porcentagem, sem perder centavo:
  * a soma das partes é SEMPRE `totalCents` (o resto vai pro maior percentual,
  * que no desempate é o primeiro da lista = principal).

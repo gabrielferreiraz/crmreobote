@@ -26,10 +26,12 @@ export function ScheduleWhatsAppToggle({
   value,
   onChange,
   disabled,
+  disabledHint = "Defina um prazo pra poder agendar.",
 }: {
   value: ScheduleWhatsAppValue;
   onChange: (v: ScheduleWhatsAppValue) => void;
   disabled?: boolean;
+  disabledHint?: string;
 }) {
   const [mode, setMode] = useState<"write" | "script">("write");
   const [scripts, setScripts] = useState<ScriptOption[] | null>(null);
@@ -85,7 +87,7 @@ export function ScheduleWhatsAppToggle({
       </label>
 
       {disabled ? (
-        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">Defina um prazo pra poder agendar.</p>
+        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{disabledHint}</p>
       ) : (
         value.enabled && (
           <div className="space-y-2">

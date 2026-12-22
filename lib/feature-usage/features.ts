@@ -55,6 +55,7 @@ export const FEATURE_LABELS = {
   // Negócio — o desfecho de uma venda
   "negocio.ganho": "Negócio · marcar ganho",
   "negocio.perdido": "Negócio · marcar perdido",
+  "negocio.proximo-passo": "Negócio · agendar próximo passo",
 
   // Propostas comerciais — o funil inteiro, da criação ao aceite
   "proposta.criar": "Proposta · criar",

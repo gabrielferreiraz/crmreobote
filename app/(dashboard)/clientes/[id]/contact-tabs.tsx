@@ -187,7 +187,7 @@ export function ContactTabs({
                     pipelines={pipelines}
                     members={members}
                     creditTypes={creditTypes}
-                    onCreated={(deal: CreatedDeal) => setDeals((prev) => [deal, ...prev])}
+                    onCreated={(deal: CreatedDeal) => { setDeals((prev) => [deal, ...prev]); router.push(`/negocios/${deal.id}`); }}
                   />
                 }
               />
@@ -214,7 +214,7 @@ export function ContactTabs({
                   pipelines={pipelines}
                   members={members}
                   creditTypes={creditTypes}
-                  onCreated={(deal: CreatedDeal) => setDeals((prev) => [deal, ...prev])}
+                  onCreated={(deal: CreatedDeal) => { setDeals((prev) => [deal, ...prev]); router.push(`/negocios/${deal.id}`); }}
                   triggerClassName="flex h-12 w-full items-center gap-2 border-b border-neutral-200 px-1 text-sm font-medium text-brand transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900 lg:h-9 lg:w-auto lg:justify-center lg:rounded-md lg:border-0 lg:bg-brand lg:px-3 lg:text-sm lg:font-semibold lg:text-white lg:hover:bg-brand-dark"
                 />
               </div>

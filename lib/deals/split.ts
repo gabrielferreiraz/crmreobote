@@ -12,7 +12,7 @@
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { DealScope } from "@/lib/team-scope";
-import { computeDealShares, shareOfValue } from "@/lib/deals/split-shares";
+import { computeDealShares, groupWonDelta, shareOfValue } from "@/lib/deals/split-shares";
 
 /**
  * Filtro de NEGÓCIO por escopo: o mesmo `ownerId in escopo` de sempre MAIS os
@@ -194,4 +194,68 @@ export async function wonSplitAdjustments(args: {
     }
   }
   return adjustments;
+}
+
+export type ScopeWonDelta = {
+  closedAt: Date | null;
+  pipelineId: string;
+  stageId: string;
+  creditType: string | null;
+  jobTitle: string | null;
+  source: string | null;
+  count: number;
+  value: number;
+  grossValue: number;
+};
+
+/**
+ * Correções a somar nos TOTAIS de um escopo de pessoas (cartões de vendas,
+ * "Meu desempenho", gráfico, tipo de crédito...), que são consultados pelo
+ * responsável principal com valor cheio — ver groupWonDelta. Uma linha por
+ * venda dividida, com os campos usados pra agrupar. Escopo "all" = empresa
+ * inteira: a venda já conta uma vez, inteira, então não há o que corrigir.
+ */
+export async function scopeWonDeltas(args: {
+  organizationId: string;
+  scope: DealScope;
+  filters?: Prisma.DealWhereInput;
+}): Promise<ScopeWonDelta[]> {
+  const { organizationId, scope, filters = {} } = args;
+  if (scope.type !== "owners" || scope.ownerIds.length === 0) return [];
+  const group = new Set(scope.ownerIds);
+  const deals = await prisma.deal.findMany({
+    where: { AND: [{ organizationId, status: "WON", participants: { some: {} } }, filters, dealScopeWhere(scope)] },
+    select: {
+      ownerId: true,
+      value: true,
+      grossValue: true,
+      closedAt: true,
+      pipelineId: true,
+      stageId: true,
+      creditType: true,
+      contact: { select: { jobTitle: true, source: true } },
+      participants: { select: { userId: true, sharePercent: true } },
+    },
+  });
+  return deals.map((deal) => ({
+    closedAt: deal.closedAt,
+    pipelineId: deal.pipelineId,
+    stageId: deal.stageId,
+    creditType: deal.creditType,
+    jobTitle: deal.contact?.jobTitle ?? null,
+    source: deal.contact?.source ?? null,
+    ...groupWonDelta(group, {
+      ownerId: deal.ownerId,
+      value: Number(deal.value ?? 0),
+      grossValue: Number(deal.grossValue ?? 0),
+      participants: deal.participants,
+    }),
+  }));
+}
+
+export function sumWonDeltas(deltas: ScopeWonDelta[]): { count: number; value: number; grossValue: number } {
+  return deltas.reduce(
+    (sum, d) => ({ count: sum.count + d.count, value: sum.value + d.value, grossValue: sum.grossValue + d.grossValue }),
+    { count: 0, value: 0, grossValue: 0 },
+  );
 }

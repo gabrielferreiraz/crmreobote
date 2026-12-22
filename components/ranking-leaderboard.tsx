@@ -75,7 +75,7 @@ export function RankingLeaderboard({ entries, emptyLabel }: { entries: Leaderboa
               <div key={detail.label} className="min-w-0">
                 <dt className="text-sm text-neutral-500 dark:text-neutral-400">{detail.label}</dt>
                 <dd className="mt-1 break-words text-xl font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">
-                  {typeof detail.value === "number" ? detail.value.toLocaleString("pt-BR") : detail.value}
+                  {detail.action ?? (typeof detail.value === "number" ? detail.value.toLocaleString("pt-BR") : detail.value)}
                 </dd>
               </div>
             ))}
