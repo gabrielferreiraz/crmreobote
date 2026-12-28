@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import { sanitizeCell } from "@/lib/csv-sanitize";
 import { requireRole } from "@/lib/require-role";
-import { getExecutiveReportData } from "@/lib/reports/executive-data";
+import { getExecutiveReportData, type ExecutiveReportData } from "@/lib/reports/executive-data";
 import { EXECUTIVE_MONTHS_LONG } from "@/lib/reports/executive-utils";
 
 export const dynamic = "force-dynamic";
@@ -170,6 +170,9 @@ export async function GET(request: Request) {
   sheet.views = [{ state: "frozen", xSplit: 3, ySplit: HEADER_ROW, topLeftCell: `D${firstDataRow}` }];
   sheet.headerFooter.oddFooter = "&LAmplitude&CConfidencial&R&P de &N";
 
+  addMonthlySheet(workbook, data);
+  addTeamSheet(workbook, data);
+
   const buffer = await workbook.xlsx.writeBuffer();
   return new NextResponse(buffer as ArrayBuffer, {
     headers: {
@@ -178,6 +181,33 @@ export async function GET(request: Request) {
       "Content-Disposition": `attachment; filename="ranking-vendedores-${years[0]}-${years.at(-1)}-ate-${data.throughMonthLabel}.xlsx"`,
     },
   });
+}
+
+/** "Vendas por mês" da tela: um ano por coluna; mês que ainda não chegou fica vazio. */
+function addMonthlySheet(workbook: ExcelJS.Workbook, data: ExecutiveReportData) {
+  const sheet = workbook.addWorksheet("Por mês", { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = [{ width: 16 }, ...data.yearlySeries.map(() => ({ width: 20, style: { numFmt: MONEY_FORMAT } }))];
+  sheet.addRow(["Mês", ...data.yearlySeries.map((series) => String(series.year))]).font = { bold: true };
+  EXECUTIVE_MONTHS_LONG.forEach((month, index) => {
+    sheet.addRow([month, ...data.yearlySeries.map((series) => series.values[index] ?? null)]);
+  });
+}
+
+function addTeamSheet(workbook: ExcelJS.Workbook, data: ExecutiveReportData) {
+  const sheet = workbook.addWorksheet("Equipes", { views: [{ state: "frozen", ySplit: 1, xSplit: 2 }] });
+  sheet.columns = [
+    { width: 24 },
+    { width: 34 },
+    ...data.teamMonths.map(() => ({ width: 18, style: { numFmt: MONEY_FORMAT } })),
+    { width: 20, style: { numFmt: MONEY_FORMAT } },
+  ];
+  sheet.addRow(["Equipe", "Vendedor", ...data.teamMonths.map((m) => `${m.label}/${m.year}`), "Total"]).font = { bold: true };
+  for (const team of data.teams) {
+    sheet.addRow([sanitizeCell(team.name), "Equipe inteira", ...team.values, team.total]).font = { bold: true };
+    for (const member of team.members) {
+      sheet.addRow([sanitizeCell(team.name), sanitizeCell(member.name), ...member.values, member.total]);
+    }
+  }
 }
 
 function styleDataRow(row: ExcelJS.Row, index: number) {

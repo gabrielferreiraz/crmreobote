@@ -34,6 +34,7 @@ import { ClearReportFilters } from "./clear-filters";
 import { normalizeReportTags } from "@/lib/reports/tags";
 import { normalizeReportPeople } from "@/lib/reports/people-filter";
 import { GoalCard } from "./goal-card";
+import { ExportButton } from "./export-button";
 import { getCurrentUserArea } from "@/lib/user-area";
 import { getCurrentMembership } from "@/lib/current-membership";
 import { resolveAvatarUrl } from "@/lib/r2";
@@ -648,6 +649,9 @@ export default async function RelatoriosPage({
               <TagsFilter />
               <ClearReportFilters />
             </FilterGroup>
+            <div className="flex justify-end lg:ml-auto">
+              <ExportButton endpoint="/api/reports/export/comercial" />
+            </div>
           </div>
         </div>
 

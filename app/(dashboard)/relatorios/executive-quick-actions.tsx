@@ -22,8 +22,8 @@ export function ExecutiveQuickActions({ data }: { data: ExecutiveReportData }) {
         </Link>
         <a href={rankingExportHref} className="btn-secondary min-h-11 min-w-0 w-full justify-center px-2 text-base sm:w-auto sm:px-4">
           <Download className="h-4 w-4" strokeWidth={2} />
-          <span className="sm:hidden">Ranking</span>
-          <span className="hidden sm:inline">Baixar ranking</span>
+          <span className="sm:hidden">Excel</span>
+          <span className="hidden sm:inline">Exportar Excel</span>
         </a>
       </div>
     </div>

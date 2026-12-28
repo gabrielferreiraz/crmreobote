@@ -41,11 +41,13 @@ import type { ProposalDTO } from "@/lib/proposals/types";
 import { trackUse } from "@/lib/feature-usage/track";
 import { CompleteRequiredFieldsDialog, type RequirableFieldValues } from "@/components/complete-required-fields-dialog";
 import type { RequirableDealField } from "@/lib/deal-required-fields";
-import { NextStepPicker, rememberNextStepType } from "@/components/deals/next-step-picker";
+import { NextStepPicker, ScheduleFields, rememberNextStepType } from "@/components/deals/next-step-picker";
 import { ComposerSummary, type ComposerSummaryLine } from "@/components/deals/composer-summary";
 import { DealTasksCard } from "@/components/deals/deal-tasks-card";
 import { NextStepDialog } from "@/components/deals/next-step-dialog";
 import {
+  withNextStepType,
+  isNextStepType,
   EMPTY_NEXT_STEP,
   describeNextStep,
   nextStepSubmitLabel,
@@ -793,6 +795,9 @@ export function DealDetail({
   // pessoa só quer agendar. Substituiu o antigo "Prazo/Horário" do formulário
   // (duas formas de agendar no mesmo lugar confundiam).
   const [nextStep, setNextStep] = useState<NextStep>(EMPTY_NEXT_STEP);
+  // "Prazo" do registro da aba aberta (sempre à vista nas abas que viram
+  // tarefa). O nextStep acima é a tarefa A MAIS.
+  const [due, setDue] = useState<NextStep>(EMPTY_NEXT_STEP);
   // Erro do último envio (ex.: acompanhante ocupado nesse horário).
   const [composerError, setComposerError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -1247,13 +1252,16 @@ export function DealDetail({
   }
 
   /** Cria a tarefa do próximo passo. Devolve null se deu certo, ou o motivo da recusa. */
-  async function scheduleNextStep(step: NextStep): Promise<string | null> {
+  async function scheduleNextStep(step: NextStep, activityId?: string): Promise<string | null> {
     if (!step.type) return null;
     const res = await requestJson(
       "/api/tasks",
       {
         method: "POST",
-        json: nextStepTaskPayload(step, { id: deal.id, contactId: deal.contact.id, ownerId: deal.owner.id }),
+        json: {
+          ...nextStepTaskPayload(step, { id: deal.id, contactId: deal.contact.id, ownerId: deal.owner.id }),
+          ...(activityId ? { activityId } : {}),
+        },
       },
       { silent: true, errorMessage: "Não foi possível agendar o próximo passo." },
     );
@@ -1285,6 +1293,11 @@ export function DealDetail({
 
   function changeNextStep(step: NextStep) {
     setNextStep(step);
+    setComposerError(null);
+  }
+
+  function changeDue(next: NextStep) {
+    setDue(next);
     setComposerError(null);
   }
 
@@ -1394,8 +1407,20 @@ export function DealDetail({
 
   const hasRecord = !!body.trim() && !Object.values(ACTIVITY_BODY_TEMPLATES).includes(body);
   const recordTabLabel = ACTIVITY_TABS.find((t) => t.type === activeTab)?.label ?? "Atividade";
-  const recordOutcomeMissing =
-    hasRecord && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !meetingOutcome
+  // Com prazo, o registro é de algo que ainda vai acontecer: vira tarefa da
+  // própria aba, e o "Como foi" só é perguntado na conclusão dela.
+  const dueType = isNextStepType(activeTab) ? activeTab : null;
+  const mainStep: NextStep | null =
+    dueType && (due.date || due.time)
+      ? {
+          ...withNextStepType(due, dueType, deal.contact.name),
+          ...(hasRecord ? { title: body.trim() } : {}),
+        }
+      : null;
+  const mainSummary = mainStep ? describeNextStep(mainStep) : null;
+  const recordOutcomeMissing = mainStep
+    ? null
+    : hasRecord && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !meetingOutcome
       ? `Falta escolher como foi a ${activeTab === "VISIT" ? "visita" : "videochamada"}`
       : hasRecord && activeTab === "CALL" && !callOutcome
         ? "Falta dizer se o cliente atendeu"
@@ -1403,8 +1428,12 @@ export function DealDetail({
   const step = nextStep.type ? nextStep : null;
   const stepSummary = step ? describeNextStep(step) : null;
   const composerSubmitDisabled =
-    saving || (!hasRecord && !step) || !!recordOutcomeMissing || (stepSummary !== null && !stepSummary.ready);
-  const composerSubmitLabel = nextStepSubmitLabel(step?.type ?? null, hasRecord);
+    saving ||
+    (!hasRecord && !step && !mainStep) ||
+    !!recordOutcomeMissing ||
+    (mainSummary !== null && !mainSummary.ready) ||
+    (stepSummary !== null && !stepSummary.ready);
+  const composerSubmitLabel = nextStepSubmitLabel(mainStep?.type ?? step?.type ?? null, hasRecord);
   const composerSummaryLines: ComposerSummaryLine[] = [];
   if (hasRecord) {
     composerSummaryLines.push(
@@ -1413,15 +1442,20 @@ export function DealDetail({
         : { kind: "record", text: activeTab === "NOTE" ? "Salva a nota no histórico" : `Registra no histórico: ${recordTabLabel}` },
     );
   }
+  if (mainSummary) {
+    composerSummaryLines.push(
+      mainSummary.ready ? { kind: "schedule", text: `Prazo: ${mainSummary.text}` } : { kind: "missing", text: mainSummary.text },
+    );
+  }
   if (stepSummary) {
     composerSummaryLines.push(
       stepSummary.ready ? { kind: "schedule", text: `Agenda: ${stepSummary.text}` } : { kind: "missing", text: stepSummary.text },
     );
   }
-  if (!hasRecord && !step) {
+  if (!hasRecord && !step && !mainStep) {
     composerSummaryLines.push({
       kind: "idle",
-      text: "Escreva o que aconteceu, agende, ou os dois.",
+      text: "Escreva o que aconteceu ou marque um prazo.",
     });
   }
   if (composerError) composerSummaryLines.push({ kind: "error", text: composerError });
@@ -1444,6 +1478,7 @@ export function DealDetail({
     setSaving(true);
     setComposerError(null);
 
+    let activityId: string | undefined;
     if (hasRecord) {
       const isMeetingOrVisit = activeTab === "VIDEO_CALL" || activeTab === "VISIT";
       // Falhou (sem permissão, sem internet): PARA aqui e mantém tudo que foi
@@ -1451,20 +1486,33 @@ export function DealDetail({
       const activityRes = await requestJson(`/api/deals/${deal.id}/activities`, {
         method: "POST",
         json: isMeetingOrVisit
-          ? { type: activeTab, activityBody: body, meetingOutcome }
+          ? { type: activeTab, activityBody: body, meetingOutcome: mainStep ? "PENDING" : meetingOutcome }
           : activeTab === "CALL"
-            ? { type: activeTab, activityBody: body, callOutcome }
+            ? { type: activeTab, activityBody: body, ...(mainStep ? {} : { callOutcome }) }
             : { type: activeTab, activityBody: body },
       });
       if (!activityRes.ok) {
         setSaving(false);
         return;
       }
+      if (isMeetingOrVisit || activeTab === "CALL") activityId = activityRes.data?.id;
       // Registro salvo: limpa já, para um erro no agendamento abaixo não fazer
       // a pessoa registrar de novo (o botão passa a ser só "Agendar …").
       setBody("");
       setMeetingOutcome(null);
       setCallOutcome(null);
+    }
+
+    if (mainStep) {
+      const err = await scheduleNextStep(mainStep, activityId);
+      if (err) {
+        setComposerError(hasRecord ? `O registro foi salvo, mas o prazo falhou: ${err}` : err);
+        setSaving(false);
+        refreshData();
+        return;
+      }
+      // Já criada: limpa agora, para uma falha na tarefa a mais não duplicar.
+      setDue(EMPTY_NEXT_STEP);
     }
 
     if (step) {
@@ -1815,31 +1863,8 @@ export function DealDetail({
                 </span>
               </span>
 
-              {/* Botões de Ação Rápida do Contato */}
-              <div className="ml-1 flex items-center gap-1 border-l border-neutral-200 pl-2.5 dark:border-neutral-700">
-                {(deal.contact.phone || deal.contact.whatsapp) && (
-                  <a
-                    href={`tel:+${toDialNumber(normalizePhoneNumber(deal.contact.phone || deal.contact.whatsapp || "")) ?? ""}`}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                    title="Ligar para contato"
-                  >
-                    <Phone className="h-3.5 w-3.5" strokeWidth={2} />
-                    <span>Ligar</span>
-                  </a>
-                )}
-                {(deal.contact.whatsapp || deal.contact.phone) && (
-                  <a
-                    href={`https://wa.me/${toDialNumber(normalizePhoneNumber(deal.contact.whatsapp || deal.contact.phone || "")) ?? ""}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                    title="Abrir WhatsApp"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5" strokeWidth={2} />
-                    <span>Whats</span>
-                  </a>
-                )}
-                {deal.contact.email && (
+              {deal.contact.email && (
+                <div className="ml-1 flex items-center gap-1 border-l border-neutral-200 pl-2.5 dark:border-neutral-700">
                   <a
                     href={`mailto:${deal.contact.email}`}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
@@ -1848,8 +1873,8 @@ export function DealDetail({
                     <Mail className="h-3.5 w-3.5" strokeWidth={2} />
                     <span>E-mail</span>
                   </a>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2032,11 +2057,11 @@ export function DealDetail({
                   aria-label="Texto da atividade"
                   value={bodyDictation.value}
                   onChange={(e) => setBody(e.target.value)}
-                  placeholder="Escreva aqui… (pode deixar em branco se for só agendar)"
+                  placeholder="Escreva aqui… (pode deixar em branco se for só marcar o prazo)"
                   rows={3}
                   className="field-input"
                 />
-                {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
+                {!mainStep && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
                     {MEETING_OUTCOME_OPTIONS.map((opt) => {
@@ -2057,7 +2082,7 @@ export function DealDetail({
                     })}
                   </div>
                 )}
-                {activeTab === "CALL" && (
+                {!mainStep && activeTab === "CALL" && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
                     {CALL_OUTCOME_OPTIONS.map((opt) => {
@@ -2079,12 +2104,23 @@ export function DealDetail({
                   </div>
                 )}
               </div>
+              {dueType && (
+                <ScheduleFields
+                  label="Prazo"
+                  type={dueType}
+                  value={due}
+                  onChange={changeDue}
+                  onWhen={(patch) => changeDue({ ...due, ...patch })}
+                  ownerId={deal.owner.id}
+                />
+              )}
               <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
                 <NextStepPicker
                   value={nextStep}
                   onChange={changeNextStep}
                   contactName={deal.contact.name}
                   ownerId={deal.owner.id}
+                  defaultType={dueType ? undefined : activeTab}
                 />
               </div>
               <div className="flex items-end justify-between gap-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
@@ -2439,11 +2475,11 @@ export function DealDetail({
                     ref={mobileTextareaRef}
                     value={bodyDictation.value}
                     onChange={(e) => setBody(e.target.value)}
-                    placeholder="Escreva aqui… (pode deixar em branco se for só agendar)"
+                    placeholder="Escreva aqui… (pode deixar em branco se for só marcar o prazo)"
                     rows={3}
                     className="field-input text-sm"
                   />
-                  {(activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
+                  {!mainStep && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
                       {MEETING_OUTCOME_OPTIONS.map((opt) => {
@@ -2464,7 +2500,7 @@ export function DealDetail({
                       })}
                     </div>
                   )}
-                  {activeTab === "CALL" && (
+                  {!mainStep && activeTab === "CALL" && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
                       {CALL_OUTCOME_OPTIONS.map((opt) => {
@@ -2486,12 +2522,23 @@ export function DealDetail({
                     </div>
                   )}
                 </div>
+                {dueType && (
+                  <ScheduleFields
+                    label="Prazo"
+                    type={dueType}
+                    value={due}
+                    onChange={changeDue}
+                    onWhen={(patch) => changeDue({ ...due, ...patch })}
+                    ownerId={deal.owner.id}
+                  />
+                )}
                 <div className="border-t border-neutral-200/80 pt-4 dark:border-white/[0.08]">
                   <NextStepPicker
                     value={nextStep}
                     onChange={changeNextStep}
                     contactName={deal.contact.name}
                     ownerId={deal.owner.id}
+                    defaultType={dueType ? undefined : activeTab}
                   />
                 </div>
                 <div className="space-y-3 border-t border-neutral-200/80 pt-3 dark:border-white/[0.08]">

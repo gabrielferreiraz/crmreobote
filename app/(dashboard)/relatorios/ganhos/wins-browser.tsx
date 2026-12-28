@@ -22,6 +22,7 @@ import {
 } from "@/lib/reports/wins-view";
 import { currentUrl, restoreScroll, scrollContainer, takeReportReturnUrl } from "../report-return";
 import { MonthlyWinsChart } from "./monthly-wins-chart";
+import { ExportButton } from "../export-button";
 import { WinsList, type WinsSort } from "./wins-list";
 
 const SCROLL_KEY = "crm:relatorios:ganhos-scroll";
@@ -295,7 +296,13 @@ export function WinsBrowser({
     <div className="space-y-5 pb-8">
       <div>
         {backButton}
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Negócios ganhos</h1>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Negócios ganhos</h1>
+          <ExportButton
+            endpoint="/api/reports/export/ganhos"
+            extra={{ consultor: selected.id, busca: peopleQuery.trim() }}
+          />
+        </div>
       </div>
 
       {/* Período e funil valem pra tela toda: lista de consultores e detalhe. */}

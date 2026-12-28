@@ -1,5 +1,6 @@
 import { Activity, Package, Smartphone, Tablet } from "lucide-react";
 import type { DeviceStats } from "@/lib/phone-devices/server";
+import { ExportButton } from "./export-button";
 
 export function RhReportsView({ stats }: { stats: DeviceStats }) {
   const cards = [
@@ -10,11 +11,14 @@ export function RhReportsView({ stats }: { stats: DeviceStats }) {
   ];
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 lg:text-2xl">Visão geral dos aparelhos</h1>
         <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
           Dados do cadastro de Celulares e Tablets{stats.lost > 0 ? ` · ${stats.lost} perdido${stats.lost > 1 ? "s" : ""} fora da conta` : ""}.
         </p>
+      </div>
+      <ExportButton endpoint="/api/reports/export/aparelhos" />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
         {cards.map((c) => (

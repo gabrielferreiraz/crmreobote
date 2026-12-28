@@ -92,11 +92,13 @@ export async function getCommercialReportData(params: {
   } = params;
 
   return runWithTenant(organizationId, async () => {
-  const loadSummary = topic === "resumo";
-  const loadSales = topic === "vendas";
-  const loadFunnel = topic === "funil";
-  const loadTeam = topic === "equipe";
-  const includeWhatsapp = topic === "whatsapp";
+  // "all" = a exportação em Excel, que leva todas as abas de uma vez.
+  const loadAll = topic === "all";
+  const loadSummary = loadAll || topic === "resumo";
+  const loadSales = loadAll || topic === "vendas";
+  const loadFunnel = loadAll || topic === "funil";
+  const loadTeam = loadAll || topic === "equipe";
+  const includeWhatsapp = loadAll || topic === "whatsapp";
   // `pipelines` não depende de `scope`/`visibleMembers` (só de organizationId)
   // — roda em paralelo com a resolução do escopo em vez de esperar ela
   // terminar à toa (getDealScope faz sua própria consulta pra Gerente/
@@ -2203,6 +2205,8 @@ export async function getCommercialReportData(params: {
     showTeamActivity,
     activePipeline,
     pipelineFilter,
+    // Quem está no filtro (a exportação lista os negócios do mesmo recorte dos números).
+    effectiveScope,
     // Tags JÁ normalizadas (o painel "Ver negócios" repassa pra lista somar o número do card).
     tags,
     // Período JÁ resolvido (ISO, ou null em "Tudo") — o painel "Ver

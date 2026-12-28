@@ -125,6 +125,8 @@ export type AuditAction =
   | "MEMBER_PROFILE_CHANGED"
   // A própria trilha de auditoria saindo do CRM.
   | "AUDIT_EXPORTED"
+  // Relatório baixado em Excel (leva nomes de clientes e números de venda pra fora do CRM).
+  | "REPORT_EXPORTED"
   // Histórico de WhatsApp de um consultor baixado pelo Dono (conversa privada de outra pessoa saindo do CRM).
   | "WHATSAPP_BACKUP_EXPORTED"
   // Campanha sazonal "Lista dos 50" (Novembro Black) ligada/desligada pelo Dono.

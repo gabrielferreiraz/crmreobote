@@ -8,7 +8,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { buildListQuickRanges, buildQuickRanges } from "@/lib/date-ranges";
-import { buildDealName } from "@/lib/deal-name";
+import { buildDealName, splitDealTitle } from "@/lib/deal-name";
 
 function at(iso: string, fn: () => void) {
   mock.timers.enable({ apis: ["Date"], now: new Date(iso) });
@@ -62,4 +62,41 @@ test("nome do negócio criado no último dia do mês à noite leva o mês certo"
   at("2027-01-01T04:00:00Z", () => {
     assert.equal(buildDealName("João"), "01/27 - João");
   });
+});
+
+test("splitDealTitle separa a origem gravada no nome (negócio antigo ou novo)", () => {
+  const name = buildDealName("Maria", "proprio"); // "MM/AA - Maria PROPRIO"
+  assert.deepEqual(splitDealTitle(name, "Maria"), { title: name.replace(" PROPRIO", ""), origin: "Proprio" });
+});
+
+test("splitDealTitle: sem origem cadastrada devolve o nome inteiro, sem cardzinho", () => {
+  const name = buildDealName("João");
+  assert.deepEqual(splitDealTitle(name, "João"), { title: name, origin: null });
+});
+
+test("splitDealTitle: origem composta por mais de uma palavra vira Title Case", () => {
+  const name = buildDealName("Ana", "facebook ads");
+  assert.deepEqual(splitDealTitle(name, "Ana"), { title: name.replace(" FACEBOOK ADS", ""), origin: "Facebook Ads" });
+});
+
+test("splitDealTitle: nome editado à mão (não bate mais com o contato) devolve o nome inteiro sem origem", () => {
+  const edited = "Negócio renomeado pelo consultor";
+  assert.deepEqual(splitDealTitle(edited, "Maria"), { title: edited, origin: null });
+});
+
+test("splitDealTitle: nome vazio ou contato sem nome não quebra", () => {
+  assert.deepEqual(splitDealTitle("", "Maria"), { title: "", origin: null });
+  assert.deepEqual(splitDealTitle("12/26 - Maria PROPRIO", ""), { title: "12/26 - Maria PROPRIO", origin: null });
+});
+
+test("splitDealTitle: formato legado (sufixo colado, sem espaço, caixa mista) não gera cardzinho", () => {
+  // Achado checando o banco real: negócios antigos como
+  // "07/25 - RB - AUTO - ANGELO CRISTIANO GOMES/ESPs" não vieram de
+  // buildDealName (sem espaço antes do sufixo, "ESPs" não é .toUpperCase()).
+  const legacy = "07/25 - RB - AUTO - ANGELO CRISTIANO GOMES/ESPs";
+  assert.deepEqual(splitDealTitle(legacy, "ANGELO CRISTIANO GOMES"), { title: legacy, origin: null });
+});
+
+test("splitDealTitle: sufixo puramente numérico/símbolo (sem letra) não gera cardzinho", () => {
+  assert.deepEqual(splitDealTitle("12/26 - Maria #1", "Maria"), { title: "12/26 - Maria #1", origin: null });
 });

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Search, Ticket } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import type { CouponReport } from "@/lib/coupons";
+import { ExportButton } from "./export-button";
 
 /**
  * Aba "Cupons" de Relatórios (Dono e Gerente — a permissão é conferida no servidor,
@@ -54,6 +55,7 @@ export function CouponsReport({ report }: { report: CouponReport }) {
       </div>
 
       <div className="card p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" strokeWidth={2} />
           <input
@@ -63,6 +65,8 @@ export function CouponsReport({ report }: { report: CouponReport }) {
             aria-label="Buscar consultor"
             className="field-input w-full pl-9 text-base"
           />
+        </div>
+        <ExportButton endpoint="/api/reports/export/cupons" extra={{ q: query.trim() }} />
         </div>
 
         {visibleRows.length === 0 ? (

@@ -4,12 +4,11 @@ import Link from "next/link";
 import { ChevronRight, Search, Users } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { Select } from "@/components/select";
-import { brazilDateKey } from "@/lib/timezone";
 import type { WonDealRow } from "@/lib/reports/won-deals";
-import { dayInPeriod, monthLabel, searchable } from "@/lib/reports/wins-view";
+import { filterWonDeals, monthLabel, type WinsSort } from "@/lib/reports/wins-view";
 import { WonDealSplitNote } from "../won-deal-split";
 
-export type WinsSort = "data" | "valor";
+export type { WinsSort };
 
 type Row = WonDealRow & { day: string };
 
@@ -44,19 +43,8 @@ export function WinsList({
   onOpenDeal: () => void;
 }) {
   const splitFilter = onlySplit && hasSplit;
-  const needle = searchable(query.trim());
-  const inPeriod: Row[] = items
-    .map((d) => ({ ...d, day: d.closedAt ? brazilDateKey(new Date(d.closedAt)) : "" }))
-    .filter((d) => dayInPeriod(d.day, period) && (!pipelineId || d.pipelineId === pipelineId));
-  const rows = inPeriod.filter(
-    (d) =>
-      (!splitFilter || d.split) &&
-      (!needle ||
-        searchable(
-          `${d.contactName} ${d.name} ${d.creditType ?? ""} ${d.split?.others.map((o) => o.name).join(" ") ?? ""}`,
-        ).includes(needle)),
-  );
-  const narrowed = splitFilter || !!needle;
+  const { inPeriod, rows } = filterWonDeals(items, { period, pipelineId, query, onlySplit: splitFilter });
+  const narrowed = splitFilter || !!query.trim();
 
   const groups: { key: string; label: string | null; rows: Row[] }[] = [];
   if (sort === "valor") {

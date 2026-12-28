@@ -152,7 +152,7 @@ export function DealBulkActions({
    */
   function itemClass(tone: "neutral" | "won" | "lost" = "neutral") {
     const shape = asMenu
-      ? "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm font-medium transition-colors disabled:opacity-50"
+      ? "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm font-medium transition-colors disabled:opacity-50 coarse:py-2.5"
       : "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors disabled:opacity-50";
     const colors =
       tone === "won"

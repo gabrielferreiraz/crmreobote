@@ -105,6 +105,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   MEMBER_TEAM_CHANGED: "Equipe da pessoa alterada",
   MEMBER_PROFILE_CHANGED: "Dados do perfil da pessoa alterados",
   AUDIT_EXPORTED: "Auditoria exportada",
+  REPORT_EXPORTED: "Relatório exportado",
 };
 
 export const ACTION_TONE: Record<AuditAction, "neutral" | "success" | "danger" | "warning"> = {
@@ -204,6 +205,7 @@ export const ACTION_TONE: Record<AuditAction, "neutral" | "success" | "danger" |
   MEMBER_TEAM_CHANGED: "neutral",
   MEMBER_PROFILE_CHANGED: "neutral",
   AUDIT_EXPORTED: "warning",
+  REPORT_EXPORTED: "neutral",
 };
 
 export function actionLabel(action: string): string {
@@ -225,7 +227,7 @@ export const AUDIT_CATEGORIES = [
   { id: "servopa", label: "Tabelas Servopa", prefixes: ["SERVOPA_"] },
   { id: "planilhas", label: "Planilhas", prefixes: ["SHEET_"] },
   { id: "integracoes", label: "Integrações e chaves", prefixes: ["API_KEY_", "META_ADS_", "GOOGLE_CALENDAR_", "TV_DISPLAY_"] },
-  { id: "auditoria", label: "Auditoria", prefixes: ["AUDIT_"] },
+  { id: "auditoria", label: "Auditoria", prefixes: ["AUDIT_", "REPORT_"] },
 ] as const;
 
 export type AuditCategoryId = (typeof AUDIT_CATEGORIES)[number]["id"] | "outros";

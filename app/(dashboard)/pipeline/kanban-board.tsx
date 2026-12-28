@@ -16,7 +16,7 @@ import {
 } from "@dnd-kit/core";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, MouseRight, ExternalLink, X, Maximize2, Minimize2, ChevronLeft, ChevronRight, PanelRightOpen } from "lucide-react";
+import { ChevronDown, Search, AlertTriangle, Loader2, CheckSquare, Square, MousePointerClick, MouseRight, ExternalLink, X, Maximize2, Minimize2, ChevronLeft, ChevronRight, PanelRightOpen } from "lucide-react";
 import { DealPanel, prefetchDealView } from "@/components/deals/deal-panel";
 import { DATA_CHANGED_EVENT } from "@/lib/data-changed";
 import { ErrorDialog, type ErrorType } from "@/components/error-dialog";
@@ -1440,26 +1440,45 @@ export function KanbanBoard({
       {selectionMode && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {selectedIds.size > 0 ? (
-            // As ações NÃO ficam mais nesta linha: elas vivem no menu do
-            // botão direito (ver cardMenu abaixo), pedido explícito pra
-            // sairem de cima do board e aparecerem uma embaixo da outra.
-            // Aqui sobra só o placar da seleção e o caminho pra chegar nelas.
+            // As ações vivem no menu (ver cardMenu abaixo), uma embaixo da
+            // outra: abre pelo botão "Ações" ou pelo botão direito num card
+            // marcado. O botão existe porque no celular/tablet não há botão
+            // direito.
             <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 bg-neutral-50/80 px-2.5 py-1.5 text-xs dark:border-neutral-800 dark:bg-neutral-800/40">
               <span className="font-medium text-neutral-700 dark:text-neutral-300">
                 {selectedIds.size} selecionado{selectedIds.size === 1 ? "" : "s"}
               </span>
-              <span className="text-neutral-500 dark:text-neutral-400">
-                Clique com o <strong className="font-medium">botão direito</strong> num card marcado pra ver as ações.
-              </span>
-              <button type="button" onClick={clearSelection} aria-label="Limpar seleção" className="icon-btn h-6 w-6">
+              <button
+                type="button"
+                data-card-menu=""
+                aria-haspopup="menu"
+                aria-expanded={!!cardMenu}
+                onClick={(e) => {
+                  if (cardMenu) return setCardMenu(null);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const dealId = selectedIds.values().next().value as string;
+                  setCardMenu({ x: rect.left, y: rect.bottom + 4, stageId: "", dealId, dealName: "" });
+                }}
+                className="btn-primary btn-sm coarse:min-h-10 coarse:px-5"
+              >
+                Ações
+                <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+              <button type="button" onClick={clearSelection} aria-label="Limpar seleção" className="icon-btn h-6 w-6 coarse:h-10 coarse:w-10">
                 <X className="h-3 w-3" strokeWidth={2} />
               </button>
             </div>
           ) : (
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Marque os negócios pelas caixinhas. Segure <kbd className="rounded border border-neutral-300 px-1 font-sans dark:border-neutral-700">Shift</kbd> pra
-              marcar um intervalo, ou use a caixinha do topo da coluna pra pegar a etapa inteira. Depois, arraste
-              qualquer marcado pra mover todos de uma vez — mesmo vindo de etapas diferentes.
+              <span className="coarse:hidden">
+                Marque os negócios pelas caixinhas. Segure <kbd className="rounded border border-neutral-300 px-1 font-sans dark:border-neutral-700">Shift</kbd> pra
+                marcar um intervalo, ou use a caixinha do topo da coluna pra pegar a etapa inteira. Depois, arraste
+                qualquer marcado pra mover todos de uma vez — mesmo vindo de etapas diferentes.
+              </span>
+              <span className="hidden coarse:inline">
+                Toque nos negócios para marcar (a caixinha do topo da coluna marca a etapa inteira). Depois toque em
+                “Ações”.
+              </span>
             </p>
           )}
           {selectionNotice && <p className="text-xs text-amber-600 dark:text-amber-400">{selectionNotice}</p>}
@@ -1755,7 +1774,7 @@ export function KanbanBoard({
             left: Math.min(cardMenu.x, Math.max(8, window.innerWidth - 248)),
             top: Math.min(cardMenu.y, Math.max(8, window.innerHeight - 360)),
           }}
-          className="animate-pop-in fixed z-50 min-w-[232px] rounded-md border border-neutral-200 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          className="animate-pop-in fixed z-50 min-w-[232px] rounded-md border border-neutral-200 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900 coarse:top-auto! coarse:right-2! coarse:bottom-20! coarse:left-2! coarse:max-h-[70dvh] coarse:overflow-y-auto coarse:overscroll-contain coarse:rounded-xl coarse:shadow-2xl coarse:sm:right-auto! coarse:sm:left-1/2! coarse:sm:w-96 coarse:sm:-ml-48 coarse:lg:bottom-4!"
         >
           {/* "Abrir negócio" só quando o menu mira UM negócio — com vários
               marcados não existe "o" negócio pra abrir. */}
@@ -2159,7 +2178,7 @@ const StageColumn = memo(function StageColumn({
             disabled={selectingAll || deals.length === 0}
             title={`Selecionar todos os ${total} negócios desta etapa`}
             aria-label={`Selecionar todos os ${total} negócios de ${stage.name}`}
-            className="shrink-0 text-neutral-400 transition-colors hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-500 dark:hover:text-neutral-100"
+            className="shrink-0 text-neutral-400 transition-colors hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-500 dark:hover:text-neutral-100 coarse:-m-2 coarse:p-2"
           >
             {selectingAll ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
@@ -2442,7 +2461,7 @@ const DealCard = memo(function DealCard({
           pointer-events-none: é só um aviso visual, nunca intercepta o
           clique de verdade (que continua indo pro onContextMenu do card). */}
       {selected && (
-        <span className="pointer-events-none absolute inset-0 z-20 hidden items-center justify-center group-hover:flex">
+        <span className="pointer-events-none absolute inset-0 z-20 hidden items-center justify-center group-hover:flex coarse:hidden!">
           <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900/85 text-white shadow-lg dark:bg-white/90 dark:text-neutral-900">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neutral-900/40 dark:bg-white/40" />
             <MouseRight className="relative h-4 w-4" strokeWidth={2.25} />

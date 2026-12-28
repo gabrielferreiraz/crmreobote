@@ -4,6 +4,9 @@
  * consultor/mês/funil na hora, sem ir ao servidor.
  */
 
+import { brazilDateKey } from "@/lib/timezone";
+import type { WonDealRow } from "@/lib/reports/won-deals";
+
 /** Total de uma pessoa num dia e funil. Venda dividida entra só com a parte dela. */
 export type WinsBucket = {
   /** "AAAA-MM-DD" no calendário de Campo Grande. */
@@ -128,4 +131,24 @@ export function shortMonth(month: string): string {
 /** Busca sem depender de acento nem maiúscula. */
 export function searchable(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+export type WinsSort = "data" | "valor";
+
+/** Negócios de uma pessoa recortados pela tela: período e funil (`inPeriod`), depois busca e "só divididos" (`rows`). */
+export function filterWonDeals(
+  items: WonDealRow[],
+  { period, pipelineId, query, onlySplit }: { period: string; pipelineId: string; query: string; onlySplit: boolean },
+) {
+  const needle = searchable(query.trim());
+  const inPeriod = items
+    .map((d) => ({ ...d, day: d.closedAt ? brazilDateKey(new Date(d.closedAt)) : "" }))
+    .filter((d) => dayInPeriod(d.day, period) && (!pipelineId || d.pipelineId === pipelineId));
+  const rows = inPeriod.filter(
+    (d) =>
+      (!onlySplit || d.split) &&
+      (!needle ||
+        searchable(`${d.contactName} ${d.name} ${d.creditType ?? ""} ${d.split?.others.map((o) => o.name).join(" ") ?? ""}`).includes(needle)),
+  );
+  return { inPeriod, rows };
 }
