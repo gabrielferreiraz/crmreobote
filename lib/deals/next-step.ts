@@ -126,6 +126,14 @@ export function quickNextStepDates(now: Date = new Date()): { label: string; dat
   return options;
 }
 
+/**
+ * A mensagem automática do WhatsApp só existe para hoje em diante: com um dia
+ * que já passou a opção nem aparece, e uma que tenha ficado ligada é ignorada.
+ */
+export function allowsAutoMessage(step: NextStep, now: Date = new Date()): boolean {
+  return step.type === "WHATSAPP" && !!step.date && step.date >= campoGrandeParts(now).key;
+}
+
 /** Mensagem do que falta, ou null se está pronto (ou se não tem próximo passo). */
 export function validateNextStep(step: NextStep, now: Date = new Date()): string | null {
   if (!step.type) return null;
@@ -133,15 +141,21 @@ export function validateNextStep(step: NextStep, now: Date = new Date()): string
   if (!/^\d{4}-\d{2}-\d{2}$/.test(step.date)) return `Escolha o dia da ${noun}`;
   if (step.time && !/^\d{2}:\d{2}$/.test(step.time)) return "Horário inválido";
   if (nextStepNeedsTime(step.type) && !step.time) return `Escolha o horário da ${noun}`;
-  if (step.type === "WHATSAPP" && step.autoMessageEnabled) {
+  // Data passada é aceita: é comum ligar ou mandar mensagem e só anotar depois.
+  // Só a mensagem automática precisa de horário futuro (não dá para enviar no passado).
+  if (step.autoMessageEnabled && allowsAutoMessage(step, now)) {
     if (!step.time) return "Escolha o horário para a mensagem sair sozinha";
+    if (isPastNextStep(step, now)) return "Para a mensagem sair sozinha, escolha um horário futuro";
     if (!step.autoMessage.trim()) return "Escreva a mensagem que vai sair sozinha";
   }
   if (!step.title.trim()) return "Escreva um título para o próximo passo";
-  const today = campoGrandeParts(now);
-  if (step.date < today.key) return "Essa data já passou";
-  if (step.date === today.key && step.time && step.time < today.hhmm) return "Esse horário já passou";
   return null;
+}
+
+/** O dia (ou a hora de hoje) já ficou para trás — registro feito depois do fato. */
+export function isPastNextStep(step: NextStep, now: Date = new Date()): boolean {
+  const today = campoGrandeParts(now);
+  return step.date < today.key || (step.date === today.key && !!step.time && step.time < today.hhmm);
 }
 
 /** Mesmo formato que o resto da tela manda para POST /api/tasks (hora de Campo Grande). */
@@ -181,7 +195,7 @@ export function describeNextStep(step: NextStep, now: Date = new Date()): { read
   if (!step.type) return { ready: true, text: "" };
   const problem = validateNextStep(step, now);
   if (problem) return { ready: false, text: problem };
-  const auto = step.type === "WHATSAPP" && step.autoMessageEnabled ? " — mensagem sai sozinha" : "";
+  const auto = step.autoMessageEnabled && allowsAutoMessage(step, now) ? " — mensagem sai sozinha" : "";
   return { ready: true, text: `${nextStepLabel(step.type)} ${describeNextStepWhen(step, now)}${auto}` };
 }
 

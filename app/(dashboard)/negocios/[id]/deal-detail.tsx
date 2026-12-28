@@ -10,7 +10,7 @@ import { formatCurrency, halfCurrencyValue, daysSince } from "@/lib/format";
 import { isStale } from "@/lib/stale";
 import { normalizePhoneNumber, toDialNumber } from "@/lib/phone-normalize";
 import { splitDealTitle } from "@/lib/deal-name";
-import { ACTIVITY_TABS, ACTIVITY_ICON, ACTIVITY_BODY_TEMPLATES, MEETING_OUTCOME_OPTIONS, CALL_OUTCOME_OPTIONS } from "@/lib/activity-icons";
+import { ACTIVITY_TABS, ACTIVITY_ICON, ACTIVITY_LABEL, ACTIVITY_BODY_TEMPLATES, MEETING_OUTCOME_OPTIONS, CALL_OUTCOME_OPTIONS } from "@/lib/activity-icons";
 import { MeetingOutcomeDialog, type MeetingOutcomeResult } from "@/components/meeting-outcome-dialog";
 import { DealSplitSection, type DealSplitData } from "./deal-split-section";
 import { Avatar } from "@/components/avatar";
@@ -50,6 +50,10 @@ import {
   isNextStepType,
   EMPTY_NEXT_STEP,
   describeNextStep,
+  allowsAutoMessage,
+  isPastNextStep,
+  describeNextStepWhen,
+  type NextStepType,
   nextStepSubmitLabel,
   nextStepTaskPayload,
   shouldAskNextStepAfterCompletion,
@@ -57,6 +61,13 @@ import {
 } from "@/lib/deals/next-step";
 
 const COMPOSER_TABS = [...ACTIVITY_TABS, { type: "PROPOSAL", label: "Proposta", icon: FileText }];
+
+const PAST_TASK_QUESTION: Record<NextStepType, string> = {
+  CALL: "Essa ligação já foi feita?",
+  WHATSAPP: "Esse WhatsApp já foi enviado?",
+  VISIT: "Essa visita já aconteceu?",
+  VIDEO_CALL: "Essa videochamada já aconteceu?",
+};
 
 function needsJobTitleBeforeWinning(jobTitle: string | null) {
   return !jobTitle?.trim() || jobTitle.trim().toLocaleLowerCase("pt-BR") === "indefinido";
@@ -297,27 +308,40 @@ type MemberOption = { id: string; name: string };
  * em que ele foi registrado (pedido do usuário, 12/2026). Sempre no fuso de
  * Campo Grande. Tarefa sem horário fica salva às 00:00: mostra só o dia.
  */
-function ScheduledForBadge({ at }: { at: string | Date }) {
-  const date = new Date(at);
+function campoGrandeFields(date: Date) {
   const parts = new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Campo_Grande",
     weekday: "short",
     day: "2-digit",
     month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).formatToParts(date);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const time = `${get("hour")}:${get("minute")}`;
-  const day = `${get("weekday").replace(".", "")}, ${get("day")}/${get("month")}`;
-  const label = time === "00:00" ? day : `${day} às ${time}`;
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand dark:bg-brand/15 dark:text-brand-hover">
-      <CalendarCheck className="h-3 w-3" strokeWidth={2.2} />
-      Marcado para {label}
-    </span>
-  );
+  return {
+    day: `${get("day")}/${get("month")}`,
+    year: get("year"),
+    weekday: get("weekday").replace(".", ""),
+    time: `${get("hour")}:${get("minute")}`,
+  };
+}
+
+/** "hoje às 13:19", "ontem às 09:00", "22/12 às 13:19" — quando foi registrado. */
+function registeredWhen(at: string | Date) {
+  const date = campoGrandeFields(new Date(at));
+  const today = campoGrandeFields(new Date());
+  const yesterday = campoGrandeFields(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  const same = (other: { day: string; year: string }) => date.day === other.day && date.year === other.year;
+  const day = same(today) ? "hoje" : same(yesterday) ? "ontem" : date.year === today.year ? date.day : `${date.day}/${date.year}`;
+  return `${day} às ${date.time}`;
+}
+
+/** O dia do COMPROMISSO, separado de quando foi registrado. Sem horário fica às 00:00: mostra só o dia. */
+function scheduledWhen(at: string | Date) {
+  const { weekday, day, time } = campoGrandeFields(new Date(at));
+  return time === "00:00" ? `${weekday}, ${day}` : `${weekday}, ${day} às ${time}`;
 }
 
 function ActivityItem({
@@ -354,17 +378,18 @@ function ActivityItem({
   if (activity.type === "SYSTEM") {
     const isProposalEvent = activity.body?.toLocaleLowerCase("pt-BR").includes("proposta");
     return (
-      <div
-        id={`activity-${activity.id}`}
-        className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 py-1 text-xs font-medium ${
-          isProposalEvent
-            ? "text-indigo-600 dark:text-indigo-400 font-semibold"
-            : "text-neutral-700 dark:text-neutral-200"
-        } ${highlighted ? "animate-highlight-once" : ""}`}
-      >
-        {isProposalEvent && <FileText className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" strokeWidth={2} />}
-        <span>{activity.user.name} {activity.body}</span>
-        <span className="font-normal text-neutral-400 dark:text-neutral-400 text-[11px]"> · {new Date(activity.createdAt).toLocaleString("pt-BR")}</span>
+      <div id={`activity-${activity.id}`} className={`group/item relative flex gap-3 py-2 ${highlighted ? "animate-highlight-once" : ""}`}>
+        <TimelineRail from="top-7" />
+        <span className="relative flex w-8 shrink-0 justify-center pt-1">
+          {isProposalEvent ? (
+            <FileText className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" strokeWidth={2} />
+          ) : (
+            <span className="mt-1 h-1.5 w-1.5 rounded-full bg-neutral-300 dark:bg-neutral-600" />
+          )}
+        </span>
+        <p className="min-w-0 flex-1 text-xs leading-5 text-neutral-500 dark:text-neutral-400">
+          {activity.user.name} {activity.body} · {registeredWhen(activity.createdAt)}
+        </p>
       </div>
     );
   }
@@ -403,14 +428,29 @@ function ActivityItem({
     setEditing(false);
   }
 
+  // O "Como foi" respondido, em texto. "Aguardando" só quando não há data marcada
+  // para mostrar no lugar.
+  const result =
+    activity.callOutcome
+      ? CALL_OUTCOME_OPTIONS.find((o) => o.value === activity.callOutcome)
+      : MEETING_OUTCOME_OPTIONS.find((o) => o.value === activity.meetingOutcome);
+  const resultTone =
+    result?.value === "ATTENDED" || result?.value === "ANSWERED"
+      ? "text-emerald-600 dark:text-emerald-400"
+      : result?.value === "RESCHEDULED"
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-red-600 dark:text-red-400";
+  const waiting = activity.meetingOutcome === "PENDING" && !scheduledFor;
+  const typeLabel = ACTIVITY_LABEL[activity.type] ?? "Atividade";
+
   const activityTypeColors: Record<string, string> = {
-    WHATSAPP: "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 ring-1 ring-emerald-500/30",
-    CALL: "bg-sky-500/15 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400 ring-1 ring-sky-500/30",
-    VIDEO_CALL: "bg-violet-500/15 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400 ring-1 ring-violet-500/30",
-    VISIT: "bg-rose-500/15 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400 ring-1 ring-rose-500/30",
-    PROPOSAL: "bg-indigo-500/15 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400 ring-1 ring-indigo-500/30",
-    EMAIL: "bg-cyan-500/15 text-cyan-600 dark:bg-cyan-500/20 dark:text-cyan-400 ring-1 ring-cyan-500/30",
-    NOTE: "bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 ring-1 ring-amber-500/30",
+    WHATSAPP: "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400",
+    CALL: "bg-sky-500/15 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400",
+    VIDEO_CALL: "bg-violet-500/15 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400",
+    VISIT: "bg-rose-500/15 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400",
+    PROPOSAL: "bg-indigo-500/15 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400",
+    EMAIL: "bg-cyan-500/15 text-cyan-600 dark:bg-cyan-500/20 dark:text-cyan-400",
+    NOTE: "bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400",
   };
   const iconColorClass = activityTypeColors[activity.type] ?? "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400";
   const editableMeetingOutcomes = [
@@ -446,9 +486,10 @@ function ActivityItem({
   return (
     <div
       id={`activity-${activity.id}`}
-      className={`card flex gap-3.5 p-3.5 text-sm transition-colors hover:border-neutral-700/70 ${highlighted ? "animate-highlight-once" : ""}`}
+      className={`group/item relative flex gap-3 py-3 text-sm ${highlighted ? "animate-highlight-once" : ""}`}
     >
-      <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${iconColorClass}`}>
+      <TimelineRail />
+      <div className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${iconColorClass}`} title={typeLabel}>
         <Icon className="h-4 w-4" strokeWidth={2} />
       </div>
       <div className="min-w-0 flex-1">
@@ -537,148 +578,98 @@ function ActivityItem({
             </div>
           </form>
         ) : (
-          <>
-            <div className="activity-item__content-row flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                {activity.body && <p className="whitespace-pre-wrap break-words text-neutral-700 dark:text-neutral-200 lg:dark:text-neutral-300">{activity.body}</p>}
-              </div>
-              <div className="activity-item__actions hidden shrink-0 items-start gap-1 lg:flex">
-                {/* PENDING = aguardando a Task ligada concluir (ver
-                    ActivityMeetingOutcome no schema) — rótulo próprio, não vem de
-                    MEETING_OUTCOME_OPTIONS (esse só tem os 3 resultados finais). */}
-                {activity.meetingOutcome === "PENDING" ? (
-                  <span className="shrink-0 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-                    Aguardando
-                  </span>
-                ) : (
-                  activity.meetingOutcome &&
-                  activity.meetingOutcome !== "ATTENDED" && (
-                    <span
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                        activity.meetingOutcome === "NO_SHOW"
-                          ? "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400"
-                          : "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
-                      }`}
-                    >
-                      {MEETING_OUTCOME_OPTIONS.find((o) => o.value === activity.meetingOutcome)?.label}
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="break-words whitespace-pre-wrap leading-5 text-neutral-900 dark:text-neutral-100">
+                {activity.body || typeLabel}
+              </p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                {typeLabel} · {activity.user.name} · {registeredWhen(activity.createdAt)}
+              </p>
+              {(scheduledFor || result || waiting) && (
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-1 text-xs font-medium">
+                  {result && (
+                    <span className={`inline-flex items-center gap-1 ${resultTone}`}>
+                      <result.icon className="h-3.5 w-3.5" strokeWidth={2} />
+                      {result.label}
                     </span>
-                  )
-                )}
-                {activity.callOutcome === "NOT_ANSWERED" && (
-                  <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:bg-red-500/10 dark:text-red-400">
-                    Não atendeu
-                  </span>
-                )}
-                {canEdit && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={startEdit}
-                      className="icon-btn h-5 w-5 shrink-0"
-                      aria-label="Editar atividade"
-                      title="Editar"
-                    >
-                      <Pencil className="h-3 w-3" strokeWidth={2} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onConfirmDelete(activity)}
-                      className="icon-btn h-5 w-5 shrink-0 hover:text-red-600 dark:hover:text-red-400"
-                      aria-label="Excluir atividade"
-                      title="Excluir"
-                    >
-                      <Trash2 className="h-3 w-3" strokeWidth={2} />
-                    </button>
-                  </>
-                )}
-              </div>
+                  )}
+                  {scheduledFor && (
+                    <span className="inline-flex items-center gap-1 text-brand dark:text-brand-hover">
+                      <CalendarCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                      Marcado para {scheduledWhen(scheduledFor)}
+                    </span>
+                  )}
+                  {waiting && <span className="text-neutral-500 dark:text-neutral-400">Aguardando</span>}
+                </p>
+              )}
             </div>
-            <div className="mt-1 hidden min-w-0 items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-500 lg:flex">
-              <Avatar name={activity.user.name} src={activity.user.photoUrl} size="xs" />
-              <span className="min-w-0 truncate">
-                {activity.user.name} · {scheduledFor ? "Registrado em " : ""}
-                {new Date(activity.createdAt).toLocaleString("pt-BR")}
-              </span>
-              {scheduledFor && <ScheduledForBadge at={scheduledFor} />}
-            </div>
-            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-400 lg:hidden">
-              <Avatar name={activity.user.name} src={activity.user.photoUrl} size="xs" />
-              <span className="min-w-0 flex-1 truncate">
-                {activity.user.name} · {scheduledFor ? "Registrado em " : ""}
-                {new Date(activity.createdAt).toLocaleString("pt-BR")}
-              </span>
-              {scheduledFor && <ScheduledForBadge at={scheduledFor} />}
-              <div className="flex shrink-0 items-center gap-0.5">
-                {activity.meetingOutcome && (
-                  <span
-                    className={`text-[10px] font-medium ${
-                      activity.meetingOutcome === "ATTENDED"
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : activity.meetingOutcome === "NO_SHOW"
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-neutral-500 dark:text-neutral-400"
-                    }`}
+            {canEdit && (
+              <>
+                {/* No computador aparecem ao passar o mouse (ou pelo teclado). */}
+                <div className="hidden shrink-0 gap-1 transition-opacity lg:flex lg:opacity-0 lg:group-hover/item:opacity-100 lg:focus-within:opacity-100 lg:coarse:opacity-100">
+                  <button type="button" onClick={startEdit} className="icon-btn h-7 w-7" aria-label="Editar atividade" title="Editar">
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onConfirmDelete(activity)}
+                    className="icon-btn h-7 w-7 hover:text-red-600 dark:hover:text-red-400"
+                    aria-label="Excluir atividade"
+                    title="Excluir"
                   >
-                    {activity.meetingOutcome === "PENDING"
-                      ? "Aguardando"
-                      : MEETING_OUTCOME_OPTIONS.find((option) => option.value === activity.meetingOutcome)?.label}
-                  </span>
-                )}
-                {activity.callOutcome && (
-                  <span
-                    className={`text-[10px] font-medium ${
-                      activity.callOutcome === "ANSWERED" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
-                    }`}
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
+                </div>
+                <div className="relative shrink-0 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen((open) => !open)}
+                    className="icon-btn !min-h-8 !min-w-8 text-neutral-400 dark:text-neutral-500"
+                    aria-label="Ações da atividade"
+                    aria-expanded={mobileMenuOpen}
                   >
-                    {CALL_OUTCOME_OPTIONS.find((option) => option.value === activity.callOutcome)?.label}
-                  </span>
-                )}
-                {canEdit && (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setMobileMenuOpen((open) => !open)}
-                      className="icon-btn !min-h-8 !min-w-8 text-neutral-400 dark:text-neutral-500 dark:active:text-neutral-300"
-                      aria-label="Ações da atividade"
-                      aria-expanded={mobileMenuOpen}
-                    >
-                      <MoreHorizontal className="h-4 w-4" strokeWidth={2} />
-                    </button>
-                    {mobileMenuOpen && (
-                      <div className="surface-glass-panel absolute right-0 bottom-9 z-20 min-w-32 overflow-hidden rounded-md py-1 shadow-lg">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            startEdit();
-                          }}
-                          className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-neutral-700 dark:text-neutral-200"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            onConfirmDelete(activity);
-                          }}
-                          className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-red-600 dark:text-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Excluir
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
+                    <MoreHorizontal className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                  {mobileMenuOpen && (
+                    <div className="surface-glass-panel absolute top-9 right-0 z-20 min-w-32 overflow-hidden rounded-md py-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          startEdit();
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-neutral-700 dark:text-neutral-200"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onConfirmDelete(activity);
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-red-600 dark:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Excluir
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>
   );
+}
+
+/** Fio que liga uma atividade à seguinte; some na última. */
+function TimelineRail({ from = "top-12" }: { from?: string }) {
+  return <span aria-hidden className={`absolute ${from} -bottom-2 left-4 w-px bg-neutral-200 group-last/item:hidden dark:bg-white/10`} />;
 }
 
 export function DealDetail({
@@ -777,16 +768,9 @@ export function DealDetail({
     stageName: string;
     missingFields: RequirableDealField[];
   } | null>(null);
-  // Resultado de Videochamada/Visita registrada (algo que JÁ aconteceu) —
-  // pergunta na hora, sem pré-seleção ("Compareceu" marcado por padrão
-  // registrava comparecimento antes do encontro acontecer). Agendar o que
-  // ainda vai acontecer é pelo "Agendar" (nextStep), cuja tarefa pergunta
-  // o resultado só na conclusão (MeetingOutcomeDialog).
-  const [meetingOutcome, setMeetingOutcome] = useState<"ATTENDED" | "NO_SHOW" | "RESCHEDULED" | null>(null);
-  // Mesma ideia de meetingOutcome acima, pra aba Ligação (ver CallOutcome no
-  // schema) — campo próprio porque o nome do campo que o servidor espera
-  // também é diferente (callOutcome, não meetingOutcome).
-  const [callOutcome, setCallOutcome] = useState<"ANSWERED" | "NOT_ANSWERED" | null>(null);
+  // Registro sem prazo de ligação/visita/videochamada = já aconteceu: o "Como
+  // foi" é perguntado ao registrar, numa janela (nunca solto no formulário).
+  const [askRecordOutcome, setAskRecordOutcome] = useState<"CALL" | "VISIT" | "VIDEO_CALL" | null>(null);
   // Id da Task VIDEO_CALL/VISIT/CALL sendo concluída — abre o
   // MeetingOutcomeDialog em vez de concluir direto (ver toggleTask).
   const [meetingOutcomeTaskId, setMeetingOutcomeTaskId] = useState<string | null>(null);
@@ -798,6 +782,8 @@ export function DealDetail({
   // "Prazo" do registro da aba aberta (sempre à vista nas abas que viram
   // tarefa). O nextStep acima é a tarefa A MAIS.
   const [due, setDue] = useState<NextStep>(EMPTY_NEXT_STEP);
+  // Tarefas recém-criadas com data passada, esperando o "já foi feita?".
+  const [pastTasks, setPastTasks] = useState<{ id: string; type: NextStepType; when: string }[]>([]);
   // Erro do último envio (ex.: acompanhante ocupado nesse horário).
   const [composerError, setComposerError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -1267,8 +1253,12 @@ export function DealDetail({
     );
     if (!res.ok) return res.error;
     rememberNextStepType(step.type);
+    if (isPastNextStep(step)) {
+      const past = { id: res.data.id as string, type: step.type, when: describeNextStepWhen(step) };
+      setPastTasks((queue) => [...queue, past]);
+    }
     trackUse("negocio.proximo-passo");
-    if (step.type === "WHATSAPP" && step.autoMessageEnabled && step.autoMessage.trim()) {
+    if (step.autoMessageEnabled && allowsAutoMessage(step) && step.autoMessage.trim()) {
       // Tarefa já criada: falha aqui só avisa (não devolve erro, senão um
       // "tentar de novo" criaria a tarefa em dobro).
       await requestJson(
@@ -1277,7 +1267,8 @@ export function DealDetail({
         { errorMessage: "O WhatsApp foi agendado, mas a mensagem automática não foi programada." },
       );
     }
-    if (step.type === "VIDEO_CALL") {
+    // Videochamada anotada depois do fato não tem convite para mandar.
+    if (step.type === "VIDEO_CALL" && !isPastNextStep(step)) {
       const created = res.data;
       setMeetingInviteTask({
         id: created.id,
@@ -1418,29 +1409,20 @@ export function DealDetail({
         }
       : null;
   const mainSummary = mainStep ? describeNextStep(mainStep) : null;
-  const recordOutcomeMissing = mainStep
-    ? null
-    : hasRecord && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && !meetingOutcome
-      ? `Falta escolher como foi a ${activeTab === "VISIT" ? "visita" : "videochamada"}`
-      : hasRecord && activeTab === "CALL" && !callOutcome
-        ? "Falta dizer se o cliente atendeu"
-        : null;
   const step = nextStep.type ? nextStep : null;
   const stepSummary = step ? describeNextStep(step) : null;
   const composerSubmitDisabled =
     saving ||
     (!hasRecord && !step && !mainStep) ||
-    !!recordOutcomeMissing ||
     (mainSummary !== null && !mainSummary.ready) ||
     (stepSummary !== null && !stepSummary.ready);
   const composerSubmitLabel = nextStepSubmitLabel(mainStep?.type ?? step?.type ?? null, hasRecord);
   const composerSummaryLines: ComposerSummaryLine[] = [];
   if (hasRecord) {
-    composerSummaryLines.push(
-      recordOutcomeMissing
-        ? { kind: "missing", text: recordOutcomeMissing }
-        : { kind: "record", text: activeTab === "NOTE" ? "Salva a nota no histórico" : `Registra no histórico: ${recordTabLabel}` },
-    );
+    composerSummaryLines.push({
+      kind: "record",
+      text: activeTab === "NOTE" ? "Salva a nota no histórico" : `Registra no histórico: ${recordTabLabel}`,
+    });
   }
   if (mainSummary) {
     composerSummaryLines.push(
@@ -1460,21 +1442,74 @@ export function DealDetail({
   }
   if (composerError) composerSummaryLines.push({ kind: "error", text: composerError });
 
+  /** Campos do formulário de atividade — os mesmos no computador e no celular. */
+  function renderComposerFields(textareaId: string, textareaRef?: React.Ref<HTMLTextAreaElement>) {
+    return (
+      <>
+        {/* Escreve direto no cartão (sem caixa dentro de caixa); o fio de baixo acende no foco. */}
+        <div className="flex flex-col border-b border-neutral-200 pb-2 transition-colors focus-within:border-brand dark:border-neutral-800 dark:focus-within:border-brand">
+          <textarea
+            id={textareaId}
+            ref={textareaRef}
+            aria-label="Texto da atividade"
+            value={bodyDictation.value}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder={dueType ? "O que aconteceu ou o que vai ser tratado (opcional)" : "Escreva aqui…"}
+            rows={3}
+            className="field-sizing-content block max-h-64 min-h-20 w-full resize-none bg-transparent px-1 text-[15px] leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 coarse:text-base dark:text-neutral-100 dark:placeholder:text-neutral-500"
+          />
+          <div className="self-end">
+            <VoiceInputButton onResult={bodyDictation.onResult} onInterimResult={bodyDictation.onInterimResult} />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {dueType && (
+            <ScheduleFields
+              label="Prazo"
+              type={dueType}
+              value={due}
+              onChange={changeDue}
+              onWhen={(patch) => changeDue({ ...due, ...patch })}
+              ownerId={deal.owner.id}
+            />
+          )}
+          <NextStepPicker
+            value={nextStep}
+            onChange={changeNextStep}
+            contactName={deal.contact.name}
+            ownerId={deal.owner.id}
+            defaultType={dueType ? undefined : activeTab}
+          />
+        </div>
+      </>
+    );
+  }
+
   async function submitActivity(e: React.FormEvent) {
     e.preventDefault();
     // Enter no campo Título do próximo passo envia o formulário: dois Enter
     // rápidos chegam antes de a tela redesenhar com o botão travado — a trava
     // de verdade é o ref, senão o registro e a tarefa saíam em dobro.
     if (composerSubmitDisabled || submittingRef.current) return;
+    if (hasRecord && !mainStep && (activeTab === "CALL" || activeTab === "VISIT" || activeTab === "VIDEO_CALL")) {
+      setAskRecordOutcome(activeTab);
+      return;
+    }
+    await saveComposer();
+  }
+
+  async function saveComposer(result?: MeetingOutcomeResult) {
+    if (submittingRef.current) return;
     submittingRef.current = true;
     try {
-      await submitActivityOnce();
+      await submitActivityOnce(result);
     } finally {
       submittingRef.current = false;
     }
   }
 
-  async function submitActivityOnce() {
+  async function submitActivityOnce(result?: MeetingOutcomeResult) {
     setSaving(true);
     setComposerError(null);
 
@@ -1486,9 +1521,9 @@ export function DealDetail({
       const activityRes = await requestJson(`/api/deals/${deal.id}/activities`, {
         method: "POST",
         json: isMeetingOrVisit
-          ? { type: activeTab, activityBody: body, meetingOutcome: mainStep ? "PENDING" : meetingOutcome }
+          ? { type: activeTab, activityBody: body, meetingOutcome: mainStep ? "PENDING" : result?.outcome }
           : activeTab === "CALL"
-            ? { type: activeTab, activityBody: body, ...(mainStep ? {} : { callOutcome }) }
+            ? { type: activeTab, activityBody: body, ...(mainStep ? {} : { callOutcome: result?.outcome }) }
             : { type: activeTab, activityBody: body },
       });
       if (!activityRes.ok) {
@@ -1499,8 +1534,18 @@ export function DealDetail({
       // Registro salvo: limpa já, para um erro no agendamento abaixo não fazer
       // a pessoa registrar de novo (o botão passa a ser só "Agendar …").
       setBody("");
-      setMeetingOutcome(null);
-      setCallOutcome(null);
+    }
+
+    // "Remarcou": o encontro novo vira tarefa, como na conclusão de uma tarefa.
+    if (result?.outcome === "RESCHEDULED" && isNextStepType(activeTab)) {
+      const [date, time] = result.dueAt.split("T");
+      const err = await scheduleNextStep({ ...withNextStepType(EMPTY_NEXT_STEP, activeTab, deal.contact.name), date, time });
+      if (err) {
+        setComposerError(`O registro foi salvo, mas a nova data falhou: ${err}`);
+        setSaving(false);
+        refreshData();
+        return;
+      }
     }
 
     if (mainStep) {
@@ -2048,81 +2093,7 @@ export function DealDetail({
               <ProposalsCard dealId={deal.id} proposals={proposals} defaultDescription={defaultProposalDescription} embedded />
             ) : (
             <form onSubmit={submitActivity} className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex justify-end">
-                  <VoiceInputButton onResult={bodyDictation.onResult} onInterimResult={bodyDictation.onInterimResult} />
-                </div>
-                <textarea
-                  id="deal-composer-body"
-                  aria-label="Texto da atividade"
-                  value={bodyDictation.value}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="Escreva aqui… (pode deixar em branco se for só marcar o prazo)"
-                  rows={3}
-                  className="field-input"
-                />
-                {!mainStep && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
-                    {MEETING_OUTCOME_OPTIONS.map((opt) => {
-                      const Icon = opt.icon;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setMeetingOutcome(opt.value)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                            meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {!mainStep && activeTab === "CALL" && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
-                    {CALL_OUTCOME_OPTIONS.map((opt) => {
-                      const Icon = opt.icon;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setCallOutcome(opt.value)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                            callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-              {dueType && (
-                <ScheduleFields
-                  label="Prazo"
-                  type={dueType}
-                  value={due}
-                  onChange={changeDue}
-                  onWhen={(patch) => changeDue({ ...due, ...patch })}
-                  ownerId={deal.owner.id}
-                />
-              )}
-              <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
-                <NextStepPicker
-                  value={nextStep}
-                  onChange={changeNextStep}
-                  contactName={deal.contact.name}
-                  ownerId={deal.owner.id}
-                  defaultType={dueType ? undefined : activeTab}
-                />
-              </div>
+              {renderComposerFields("deal-composer-body")}
               <div className="flex items-end justify-between gap-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
                 <ComposerSummary lines={composerSummaryLines} />
                 <button type="submit" disabled={composerSubmitDisabled} className="btn-primary btn-sm shrink-0">
@@ -2141,9 +2112,9 @@ export function DealDetail({
             )}
           </div>
 
-          <div className="space-y-2">
+          <div className="card px-4 py-1">
             {deal.activities.length === 0 && (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">Nenhuma atividade registrada.</p>
+              <p className="py-3 text-sm text-neutral-500 dark:text-neutral-400">Nenhuma atividade registrada.</p>
             )}
             {deal.activities.map((activity) => (
               <ActivityItem
@@ -2465,82 +2436,7 @@ export function DealDetail({
                 <ProposalsCard dealId={deal.id} proposals={proposals} defaultDescription={defaultProposalDescription} embedded />
               ) : (
               <form onSubmit={submitActivity} className="space-y-4">
-                <div className="space-y-2">
-                  <div className="flex justify-end">
-                    <VoiceInputButton onResult={bodyDictation.onResult} onInterimResult={bodyDictation.onInterimResult} />
-                  </div>
-                  <textarea
-                    id="deal-composer-body-mobile"
-                    aria-label="Texto da atividade"
-                    ref={mobileTextareaRef}
-                    value={bodyDictation.value}
-                    onChange={(e) => setBody(e.target.value)}
-                    placeholder="Escreva aqui… (pode deixar em branco se for só marcar o prazo)"
-                    rows={3}
-                    className="field-input text-sm"
-                  />
-                  {!mainStep && (activeTab === "VIDEO_CALL" || activeTab === "VISIT") && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
-                      {MEETING_OUTCOME_OPTIONS.map((opt) => {
-                        const Icon = opt.icon;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setMeetingOutcome(opt.value)}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                              meetingOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                            }`}
-                          >
-                            <Icon className="h-3.5 w-3.5" />
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {!mainStep && activeTab === "CALL" && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Como foi:</span>
-                      {CALL_OUTCOME_OPTIONS.map((opt) => {
-                        const Icon = opt.icon;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setCallOutcome(opt.value)}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                              callOutcome === opt.value ? opt.activeClass : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
-                            }`}
-                          >
-                            <Icon className="h-3.5 w-3.5" />
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-                {dueType && (
-                  <ScheduleFields
-                    label="Prazo"
-                    type={dueType}
-                    value={due}
-                    onChange={changeDue}
-                    onWhen={(patch) => changeDue({ ...due, ...patch })}
-                    ownerId={deal.owner.id}
-                  />
-                )}
-                <div className="border-t border-neutral-200/80 pt-4 dark:border-white/[0.08]">
-                  <NextStepPicker
-                    value={nextStep}
-                    onChange={changeNextStep}
-                    contactName={deal.contact.name}
-                    ownerId={deal.owner.id}
-                    defaultType={dueType ? undefined : activeTab}
-                  />
-                </div>
+                {renderComposerFields("deal-composer-body-mobile", mobileTextareaRef)}
                 <div className="space-y-3 border-t border-neutral-200/80 pt-3 dark:border-white/[0.08]">
                   <ComposerSummary lines={composerSummaryLines} />
                   <button type="submit" disabled={composerSubmitDisabled} className="btn-primary w-full py-2.5 text-sm font-semibold">
@@ -3058,6 +2954,36 @@ export function DealDetail({
           })()}
           onResolve={resolveMeetingOutcome}
           onClose={() => setMeetingOutcomeTaskId(null)}
+        />
+      )}
+
+      {askRecordOutcome && (
+        <MeetingOutcomeDialog
+          taskType={askRecordOutcome}
+          onResolve={async (result) => {
+            await saveComposer(result);
+            setAskRecordOutcome(null);
+          }}
+          onClose={() => setAskRecordOutcome(null)}
+        />
+      )}
+
+      {/* Só pergunta depois que a tarefa nova chegou à tela — concluir precisa do tipo dela. */}
+      {pastTasks[0] && !meetingOutcomeTaskId && !askNextStepAfterTaskId && deal.tasks.some((t) => t.id === pastTasks[0].id) && (
+        <ConfirmDialog
+          key={pastTasks[0].id}
+          title={PAST_TASK_QUESTION[pastTasks[0].type]}
+          description={`A data é ${pastTasks[0].when}. Se sim, fica como concluída; se não, fica pendente.`}
+          confirmLabel="Sim, concluir"
+          closeLabel="Não, deixar pendente"
+          danger={false}
+          onClose={() => setPastTasks((queue) => queue.slice(1))}
+          onConfirm={async () => {
+            const { id } = pastTasks[0];
+            setPastTasks((queue) => queue.slice(1));
+            // Ligação, visita e videochamada ainda perguntam como foi.
+            await toggleTask(id, true);
+          }}
         />
       )}
 

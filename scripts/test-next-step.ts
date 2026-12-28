@@ -75,12 +75,20 @@ test("UC4 — ligação/WhatsApp sem horário vale (fica para o dia, 00:00 como 
   assert.equal(validateNextStep({ ...s, type: "WHATSAPP" }, TUE_1030), null);
 });
 
-test("UC5 — passado é recusado; hoje mais tarde é aceito; hoje sem hora (ligação) é aceito", () => {
-  assert.equal(validateNextStep(step({ type: "CALL", title: "x", date: "2026-12-21" }), TUE_1030), "Essa data já passou");
+test("UC5 — passado é aceito (anotar depois); só a mensagem automática exige horário futuro", () => {
+  assert.equal(validateNextStep(step({ type: "CALL", title: "x", date: "2026-12-21" }), TUE_1030), null);
+  assert.equal(validateNextStep(step({ type: "VISIT", title: "x", date: "2026-12-22", time: "09:00" }), TUE_1030), null);
   assert.equal(
-    validateNextStep(step({ type: "VISIT", title: "x", date: "2026-12-22", time: "09:00" }), TUE_1030),
-    "Esse horário já passou",
+    validateNextStep(
+      step({ type: "WHATSAPP", title: "x", date: "2026-12-22", time: "09:00", autoMessageEnabled: true, autoMessage: "oi" }),
+      TUE_1030,
+    ),
+    "Para a mensagem sair sozinha, escolha um horário futuro",
   );
+  // Dia que já passou: a opção nem aparece, e uma que ficou ligada é ignorada.
+  const old = step({ type: "WHATSAPP", title: "x", date: "2026-12-21", time: "09:00", autoMessageEnabled: true, autoMessage: "oi" });
+  assert.equal(validateNextStep(old, TUE_1030), null);
+  assert.doesNotMatch(describeNextStep(old, TUE_1030).text, /sai sozinha/);
   assert.equal(validateNextStep(step({ type: "VISIT", title: "x", date: "2026-12-22", time: "16:00" }), TUE_1030), null);
   assert.equal(validateNextStep(step({ type: "CALL", title: "x", date: "2026-12-22" }), TUE_1030), null);
 });
@@ -144,7 +152,7 @@ test("UC11 — fuso: 22h em Campo Grande ainda é 'hoje' (02h UTC do dia seguint
   assert.equal(validateNextStep(step({ type: "CALL", title: "x", date: "2026-12-22" }), late), null);
   assert.equal(
     validateNextStep(step({ type: "VISIT", title: "x", date: "2026-12-22", time: "21:00" }), late),
-    "Esse horário já passou",
+    null,
   );
 });
 

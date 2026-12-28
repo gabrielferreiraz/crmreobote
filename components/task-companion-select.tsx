@@ -10,13 +10,14 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Select } from "@/components/select";
+import { Check } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { choiceClass } from "@/components/deals/composer-controls";
 
 export function TaskCompanionSelect({
   value,
   onChange,
   ownerId,
-  hideWhenEmpty = false,
   wrap,
 }: {
   value: string;
@@ -28,9 +29,7 @@ export function TaskCompanionSelect({
    * formulário. Omitido = equipe do próprio usuário logado (caso comum).
    */
   ownerId?: string;
-  /** Sem ninguém para convidar (ou ainda carregando): não mostra nada. */
-  hideWhenEmpty?: boolean;
-  /** Envolve o seletor (ex.: com o rótulo da linha) — só quando há quem convidar. */
+  /** Envolve o seletor (ex.: com o rótulo da linha). */
   wrap?: (select: ReactNode) => ReactNode;
 }) {
   const [options, setOptions] = useState<{ id: string; name: string; role: "supervisor" | "teammate" }[] | null>(null);
@@ -51,29 +50,40 @@ export function TaskCompanionSelect({
     };
   }, [ownerId]);
 
-  if (hideWhenEmpty && (options === null || options.length === 0)) return null;
-
   if (options === null) {
-    return <p className="field-input flex items-center text-neutral-400 dark:text-neutral-500">Carregando equipe…</p>;
+    const loading = <p className="text-xs text-neutral-400 dark:text-neutral-500">Carregando equipe…</p>;
+    return wrap ? wrap(loading) : loading;
   }
 
-  if (options.length === 0) {
-    return (
-      <p className="text-xs text-neutral-400 dark:text-neutral-500">
-        Sem equipe atribuída — não há supervisor ou colega pra convidar ainda.
+  const people = [{ id: "", name: "Ninguém", role: null }, ...options];
+  const select =
+    options.length === 0 ? (
+      <p className="text-xs text-neutral-500 sm:pt-2.5 dark:text-neutral-400">
+        O responsável não está em uma equipe, então não há quem convidar.
       </p>
+    ) : (
+      <div role="radiogroup" aria-label="Levar alguém junto" className="flex flex-wrap gap-1.5">
+        {people.map((person) => {
+          const active = value === person.id;
+          return (
+            <button
+              key={person.id || "ninguem"}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => onChange(person.id)}
+              className={`inline-flex min-h-9 items-center gap-2 rounded-md px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none coarse:min-h-11 ${choiceClass(active)}`}
+            >
+              {person.id && <Avatar name={person.name} size="xs" />}
+              <span>{person.name}</span>
+              {person.role === "supervisor" && (
+                <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">supervisor</span>
+              )}
+              {active && <Check className="h-4 w-4 text-brand" strokeWidth={2.5} />}
+            </button>
+          );
+        })}
+      </div>
     );
-  }
-
-  const select = (
-    <Select
-      value={value}
-      onChange={onChange}
-      options={[
-        { value: "", label: "Ninguém (só eu)" },
-        ...options.map((o) => ({ value: o.id, label: o.role === "supervisor" ? `${o.name} (supervisor)` : o.name })),
-      ]}
-    />
-  );
   return wrap ? wrap(select) : select;
 }

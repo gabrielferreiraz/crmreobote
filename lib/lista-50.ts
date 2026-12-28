@@ -147,7 +147,12 @@ export async function enableLista50Campaign(organizationId: string, updatedById:
   // comportamento certo — os leads da Lista dos 50 se somam ao que já existe,
   // e a contagem da meta semanal usa `Deal.lista50`, não o nome da etapa.
   const normalizedTarget = LISTA_50_STAGE_NAME.trim().toLowerCase();
-  let stage = pipeline.stages.find((s) => s.name.trim().toLowerCase() === normalizedTarget);
+  // A etapa de temporadas anteriores vale pelo id guardado, mesmo renomeada
+  // (fora de campanha ela se chama "Leads Reobote"); o nome é só o plano B.
+  const previous = await getLista50Config(organizationId);
+  let stage =
+    pipeline.stages.find((s) => s.id === previous.stageId) ??
+    pipeline.stages.find((s) => s.name.trim().toLowerCase() === normalizedTarget);
   if (!stage) {
     const maxOrder = Math.max(0, ...pipeline.stages.map((s) => s.order));
     stage = await prisma.pipelineStage.create({

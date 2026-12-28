@@ -10,15 +10,18 @@
  * tarefa.
  */
 
-import { useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore, type ComponentType } from "react";
 import { Phone, MapPin, Plus, Users2 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/whatsapp-icon";
 import { DatePicker } from "@/components/date-picker";
+import { ComposerRow, Segmented, choiceClass, pickerClass } from "@/components/deals/composer-controls";
 import { TimePicker } from "@/components/time-picker";
 import { TaskCompanionSelect } from "@/components/task-companion-select";
 import { ScheduleWhatsAppToggle } from "@/components/schedule-whatsapp-toggle";
 import {
   NEXT_STEP_STORAGE_KEY,
+  allowsAutoMessage,
+  isPastNextStep,
   isNextStepType,
   nextStepAllowsCompanion,
   nextStepNeedsTime,
@@ -54,24 +57,10 @@ export function rememberNextStepType(type: NextStepType) {
 }
 
 function subscribeNothing() {
-  return () => {};
+  return () => { };
 }
 
-const typeButton = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors";
-const typeIdle =
-  "border-neutral-200 text-neutral-500 hover:text-neutral-900 dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white";
-const typeOn =
-  "border-neutral-400 bg-neutral-100 font-medium text-neutral-900 dark:border-neutral-500 dark:bg-neutral-800 dark:text-white";
-const textButton = "text-xs underline-offset-4 hover:underline";
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <span className="block text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
-      {children}
-    </div>
-  );
-}
+const typeButton = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs transition-colors coarse:h-11";
 
 export function NextStepPicker({
   value,
@@ -117,15 +106,14 @@ export function NextStepPicker({
         className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline"
       >
         <Plus className="h-4 w-4" strokeWidth={2.25} />
-        Adicionar uma tarefa a mais
+        Adicionar mais uma tarefa
       </button>
     );
   }
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{title}</span>
+      <ComposerRow label={title}>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Próximo passo">
           {types.map((t) => {
             const Icon = TYPE_ICON[t.type];
@@ -137,7 +125,7 @@ export function NextStepPicker({
                 role="radio"
                 aria-checked={active}
                 onClick={() => pickType(active && showNone ? null : t.type)}
-                className={`${typeButton} ${active ? typeOn : typeIdle}`}
+                className={`${typeButton} ${choiceClass(active)}`}
               >
                 <Icon className="h-3.5 w-3.5" strokeWidth={2} />
                 {t.label}
@@ -148,13 +136,13 @@ export function NextStepPicker({
             <button
               type="button"
               onClick={() => pickType(null)}
-              className="h-8 px-2 text-xs font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline dark:text-neutral-400 dark:hover:text-neutral-200"
+              className="h-9 px-2 text-xs font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline dark:text-neutral-400 dark:hover:text-neutral-200"
             >
               Não agendar
             </button>
           )}
         </div>
-      </div>
+      </ComposerRow>
 
       <ScheduleFields
         label="Quando"
@@ -195,74 +183,69 @@ export function ScheduleFields({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
-        <Field label={label}>
-          <div className="w-40">
+      <ComposerRow label={label}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label="Dia"
+            options={quickDates.slice(0, 2).map((d) => ({ value: d.date, label: d.label }))}
+            value={value.date}
+            onChange={(date) => onWhen({ date })}
+          />
+          <div className="w-36">
             <DatePicker
               value={value.date}
               onChange={(date) => onWhen({ date })}
-              placeholder="Escolher data"
-              className="h-8 w-full px-2 text-xs"
+              placeholder="Outra data"
+              className={pickerClass(Boolean(value.date) && !quickDates.slice(0, 2).some((d) => d.date === value.date))}
             />
           </div>
-        </Field>
-        <Field label="Horário">
           <div className="w-28">
             <TimePicker
               value={value.time}
               onChange={(time) => onWhen({ time })}
-              placeholder={nextStepNeedsTime(stepType) ? "--:--" : "Sem hora"}
-              className="h-8 w-full px-2 text-xs"
+              placeholder={nextStepNeedsTime(stepType) ? "Horário" : "Sem hora"}
+              className={pickerClass(Boolean(value.time))}
             />
           </div>
-        </Field>
-        <div className="flex h-8 items-center gap-3 pl-1">
-          {quickDates.slice(0, 2).map((d) => (
-            <button
-              key={d.date}
-              type="button"
-              onClick={() => onWhen({ date: d.date })}
-              aria-pressed={value.date === d.date}
-              className={`${textButton} ${
-                value.date === d.date ? "font-semibold text-neutral-900 dark:text-white" : "text-brand"
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
           {(value.date || value.time) && (
             <button
               type="button"
               onClick={() => onChange({ ...value, date: "", time: "", autoMessageEnabled: false })}
-              className={`${textButton} text-neutral-500 dark:text-neutral-400`}
+              className="h-9 px-1 text-xs text-neutral-500 underline-offset-4 hover:underline dark:text-neutral-400"
             >
               Limpar
             </button>
           )}
         </div>
-      </div>
+      </ComposerRow>
 
       {stepType && nextStepAllowsCompanion(stepType) && (
         <TaskCompanionSelect
           value={value.companionId}
           onChange={(companionId) => onChange({ ...value, companionId })}
           ownerId={ownerId}
-          hideWhenEmpty
           wrap={(select) => (
-            <Field label="Junto com">
-              <div className="max-w-xs">{select}</div>
-            </Field>
+            <ComposerRow label="Levar junto">
+              {select}
+              {value.companionId && !value.date && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">Marque a data para o convite valer.</p>
+              )}
+            </ComposerRow>
           )}
         />
       )}
 
-      {stepType === "WHATSAPP" && (
-        <ScheduleWhatsAppToggle
-          value={{ enabled: value.autoMessageEnabled, message: value.autoMessage }}
-          onChange={(v) => onChange({ ...value, autoMessageEnabled: v.enabled, autoMessage: v.message })}
-          disabled={!value.time}
-          disabledHint="Escolha um horário para a mensagem poder sair sozinha."
-        />
+      {/* Horário que já passou não oferece envio. Se a pessoa já tinha ligado, a linha
+          fica para ela ver o aviso, em vez de a mensagem sumir calada. */}
+      {allowsAutoMessage({ ...value, type: stepType }) && (value.autoMessageEnabled || !isPastNextStep(value)) && (
+        <ComposerRow label="Mensagem">
+          <ScheduleWhatsAppToggle
+            value={{ enabled: value.autoMessageEnabled, message: value.autoMessage }}
+            onChange={(v) => onChange({ ...value, autoMessageEnabled: v.enabled, autoMessage: v.message })}
+            disabled={!value.time}
+            disabledHint="Escolha um horário para a mensagem poder sair sozinha."
+          />
+        </ComposerRow>
       )}
     </div>
   );
