@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
 import { getDealScope, contactScopeWhere } from "@/lib/team-scope";
 import { runWithTenant } from "@/lib/tenant-context";
+import { planCampaign } from "@/lib/campaigns/plan-db";
 import { resolveConnectedInstance } from "@/lib/whatsapp/send";
 import { normalizePhoneNumber } from "@/lib/phone-normalize";
 import { validateRmktAndDelay, type RmktWaveInput } from "@/lib/campaigns/validate-rmkt";
@@ -186,6 +187,7 @@ export async function POST(req: Request) {
         instanceId: instance.id,
         delayMinSec: resolvedDelayMinSec,
         delayMaxSec: resolvedDelayMaxSec,
+        autoInterval: (body as { autoInterval?: unknown }).autoInterval === true,
         dailyCap: resolvedDailyCap,
         allowedWeekdays: resolvedAllowedWeekdays,
         windowStartHour: resolvedWindowStartHour,
@@ -210,6 +212,7 @@ export async function POST(req: Request) {
       data: recipientContactIds.map((contactId) => ({ campaignId: campaign.id, contactId })),
       skipDuplicates: true,
     });
+    await planCampaign(organizationId, campaign.id);
 
     return NextResponse.json({
       campaignId: campaign.id,

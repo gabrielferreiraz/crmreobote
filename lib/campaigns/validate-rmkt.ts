@@ -45,7 +45,7 @@ export type ValidateRmktAndDelayResult =
       waves: RmktWaveInput[];
       resolvedDelayMinSec: number;
       resolvedDelayMaxSec: number;
-      resolvedDailyCap: number | null;
+      resolvedDailyCap: number;
       resolvedAllowedWeekdays: number[];
       resolvedWindowStartHour: number;
       resolvedWindowEndHour: number;
@@ -115,10 +115,13 @@ export function validateRmktAndDelay(input: ValidateRmktAndDelayInput): Validate
   }
 
   const resolvedDailyCap = input.dailyCap ?? null;
-  if (!Number.isInteger(resolvedDailyCap) && resolvedDailyCap !== null) {
+  if (resolvedDailyCap === null) {
+    return { ok: false, error: "Informe o máximo de contatos por dia" };
+  }
+  if (!Number.isInteger(resolvedDailyCap)) {
     return { ok: false, error: "Teto diário precisa ser um número inteiro" };
   }
-  if (resolvedDailyCap !== null && (resolvedDailyCap < 1 || resolvedDailyCap > MAX_DAILY_CAP)) {
+  if (resolvedDailyCap < 1 || resolvedDailyCap > MAX_DAILY_CAP) {
     return { ok: false, error: `Teto diário precisa estar entre 1 e ${MAX_DAILY_CAP}` };
   }
 

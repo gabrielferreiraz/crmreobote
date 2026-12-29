@@ -158,6 +158,8 @@ export type QueueSlotInput = {
   dailyLimit: number | null;
   /** Quantos já saíram HOJE (calendário de Brasília). */
   sentToday: number;
+  /** Espera (s) depois de cada posição; sem isso, sempre `intervalSec`. */
+  nextStepSec?: () => number;
 };
 
 /**
@@ -207,7 +209,7 @@ export function estimateQueueSlots(input: QueueSlotInput): Date[] {
 
     slots.push(new Date(cursor));
     usedToday += 1;
-    cursor += stepMs;
+    cursor += input.nextStepSec ? input.nextStepSec() * 1000 : stepMs;
 
     if (cursor >= windowEnd) {
       cursor = nextAllowedSendWindow(schedule, new Date(cursor)).getTime();

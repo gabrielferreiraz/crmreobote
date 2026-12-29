@@ -1,12 +1,13 @@
 "use client";
 
+import { DEFAULT_DAILY_CAP } from "@/lib/campaigns/plan";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCheck, Loader2, CheckCircle2, RefreshCw, TriangleAlert, Image as ImageIcon, Video } from "lucide-react";
-import { Modal } from "@/components/modal";
+import { Modal, modalAsideRect } from "@/components/modal";
 import { LoadingDots } from "@/components/loading-dots";
 import { Select } from "@/components/select";
-import { BulkCampaignScheduleFields, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
+import { BulkCampaignScheduleFields, SendForecastCard, scheduleProblem, sendTiming, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
 import { BulkScriptPicker, type BulkScriptOption } from "@/components/bulk-script-picker";
 import { RmktWavesFields } from "@/components/rmkt-waves-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -18,7 +19,7 @@ type ScriptOption = BulkScriptOption;
 type PipelineOption = { id: string; name: string; stages: { id: string; name: string; order: number }[] };
 
 type SendResult = { campaignId: string | null; queued: number; skippedNoPhone: number };
-type PreviewPosition = { top: number; left: number; maxHeight: number };
+type PreviewPosition = { width?: number; height?: number; top: number; left: number; maxHeight: number };
 type ScriptPreview = { script: ScriptOption; messages: string[] } & PreviewPosition;
 
 const DEFAULT_DELAY_MIN = 120;
@@ -74,9 +75,10 @@ export function SendLeadsDialog({
   const [stageId, setStageId] = useState("");
   const rmkt = useRmktWaves({ automaticNoReplyDays: true });
   const [schedule, setSchedule] = useState<BulkCampaignSchedule>({
+    autoInterval: true,
     delayMinSec: DEFAULT_DELAY_MIN,
     delayMaxSec: DEFAULT_DELAY_MAX,
-    dailyCap: "",
+    dailyCap: String(DEFAULT_DAILY_CAP),
     allowedWeekdays: [1, 2, 3, 4, 5],
     windowStartHour: "9",
     windowEndHour: "18",
@@ -121,6 +123,10 @@ export function SendLeadsDialog({
   }
 
   function getPreviewPosition(anchor: HTMLElement): PreviewPosition {
+    // Com o cartão lateral na tela, a prévia ocupa o lugar dele.
+    const aside = modalAsideRect();
+    if (aside) return { top: aside.top, left: aside.left, maxHeight: aside.height, width: aside.width, height: aside.height };
+
     const gutter = 12;
     const preferredWidth = 360;
     const preferredHeight = 420;
@@ -160,7 +166,7 @@ export function SendLeadsDialog({
   function hidePreviewSoon() {
     if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current);
     if (previewOpenTimer.current) clearTimeout(previewOpenTimer.current);
-    previewCloseTimer.current = setTimeout(() => setPreview(null), 120);
+    previewCloseTimer.current = setTimeout(() => setPreview(null), 350);
   }
 
   useEffect(() => {
@@ -219,8 +225,7 @@ export function SendLeadsDialog({
         targetPipelineId: pipelineId,
         targetStageId: stageId,
         ...rmkt.serialize(),
-        delayMinSec: schedule.delayMinSec,
-        delayMaxSec: schedule.delayMaxSec,
+        ...sendTiming(schedule, contactIds.length),
         dailyCap: schedule.dailyCap === "" ? null : Number(schedule.dailyCap),
         allowedWeekdays: schedule.allowedWeekdays,
         windowStartHour: schedule.windowStartHour === "" ? Number.NaN : Number(schedule.windowStartHour),
@@ -267,7 +272,7 @@ export function SendLeadsDialog({
 
   return (
     <>
-      <Modal onClose={onClose} maxWidth="max-w-lg">
+      <Modal onClose={onClose} maxWidth="max-w-lg" aside={<SendForecastCard value={schedule} count={contactIds.length} />}>
         <h2 className="mb-1 text-xl font-semibold text-neutral-900 dark:text-neutral-100">Enviar leads</h2>
         <p className="mb-5 text-base text-neutral-500 dark:text-neutral-400">{contactIds.length} contato{contactIds.length === 1 ? "" : "s"} selecionado{contactIds.length === 1 ? "" : "s"}</p>
 
@@ -342,7 +347,7 @@ export function SendLeadsDialog({
 
             <RmktWavesFields rmkt={rmkt} scripts={scripts} showNoReplyDays={false} />
 
-            <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} />
+            <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} contactCount={contactIds.length} />
 
             {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
@@ -350,7 +355,7 @@ export function SendLeadsDialog({
               <button type="button" onClick={onClose} className="btn-ghost">
                 Cancelar
               </button>
-              <button type="button" onClick={handleSend} disabled={sending || !canSend || schedule.delayMaxSec < schedule.delayMinSec || schedule.allowedWeekdays.length === 0} className="btn-primary">
+              <button type="button" onClick={handleSend} disabled={sending || !canSend || scheduleProblem(schedule) !== null} className="btn-primary">
                 {sending && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />}
                 {sending ? (
                   <span className="inline-flex items-center gap-1">
@@ -375,7 +380,7 @@ export function SendLeadsDialog({
             }}
             onMouseLeave={hidePreviewSoon}
             className="animate-pop-in scrollbar-thin fixed z-[70] max-h-[420px] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-neutral-200 bg-[#efeae2] shadow-xl motion-reduce:animate-none dark:border-neutral-700 dark:bg-[#0b141a]"
-            style={{ top: preview.top, left: preview.left, maxHeight: preview.maxHeight }}
+            style={{ top: preview.top, left: preview.left, maxHeight: preview.maxHeight, width: preview.width, height: preview.height }}
           >
             <div className="flex items-center justify-between gap-3 bg-[#075e54] px-3 py-2.5 text-white dark:bg-[#202c33]">
               <div className="flex min-w-0 items-center gap-2">

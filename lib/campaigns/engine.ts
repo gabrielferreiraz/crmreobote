@@ -17,6 +17,8 @@ import { renderSteps, pickWeighted, type WeightedScript } from "@/lib/campaigns/
 import { warmupDailyCap } from "@/lib/whatsapp/warmup";
 import { getSuppressionReason, suppressionMessage } from "@/lib/campaigns/engagement";
 import { CAMPAIGN_QUEUE_ORDER_BY } from "@/lib/campaigns/queue-order";
+import { LATE_AFTER_MS, SAFE_GAP_SEC } from "@/lib/campaigns/plan";
+import { planCampaign } from "@/lib/campaigns/plan-db";
 import {
   ensureInstanceReadyOrPause,
   getInstanceReadiness,
@@ -157,7 +159,10 @@ function gaussianDelaySample(minSec: number, maxSec: number): number {
  * intervalo real varia dentro da faixa configurada em vez de virar um
  * padrão fixo.
  */
-async function shouldSendNow(campaign: CampaignRow): Promise<boolean> {
+async function shouldSendNow(campaign: CampaignRow, plannedAt: Date | null = null): Promise<boolean> {
+  // Com horário marcado, ele manda: antes dele não sai nada.
+  if (plannedAt && Date.now() < plannedAt.getTime()) return false;
+
   // Precisa do MAIOR timestamp entre os dois tipos de envio — um único
   // orderBy composto (sentAt, followUpSentAt) ordenaria primeiro por sentAt
   // inteiro e só usaria followUpSentAt como desempate, o que erra o "último
@@ -180,6 +185,12 @@ async function shouldSendNow(campaign: CampaignRow): Promise<boolean> {
   const lastAt = new Date(Math.max(...candidates.map((d) => d.getTime())));
 
   const elapsedSec = (Date.now() - lastAt.getTime()) / 1000;
+  if (plannedAt) {
+    // Piso de segurança (ex.: depois de um "Enviar agora"); atrasado respeita o
+    // intervalo mínimo da campanha, pra não sair tudo de uma vez.
+    const late = Date.now() - plannedAt.getTime() > LATE_AFTER_MS;
+    return elapsedSec >= (late ? campaign.delayMinSec : Math.min(campaign.delayMinSec, SAFE_GAP_SEC));
+  }
   if (elapsedSec < campaign.delayMinSec) return false;
 
   const threshold = gaussianDelaySample(campaign.delayMinSec, campaign.delayMaxSec);
@@ -694,10 +705,14 @@ export async function runCampaigns(): Promise<{ checked: number; sent: number; f
         // Campanhas criadas a partir de tarefas do Pipeline ficam em DRAFT
         // até o horário escolhido. A promoção no cron sobrevive a deploys e
         // reinícios sem depender de timers em memória.
-        await prisma.campaign.updateMany({
+        const due = await prisma.campaign.findMany({
           where: { status: "DRAFT", scheduledAt: { lte: new Date() } },
-          data: { status: "RUNNING" },
+          select: { id: true },
         });
+        for (const { id } of due) {
+          const { count } = await prisma.campaign.updateMany({ where: { id, status: "DRAFT" }, data: { status: "RUNNING" } });
+          if (count === 1) await planCampaign(org.id, id);
+        }
 
         // Retoma as campanhas que pausaram SOZINHAS por queda do WhatsApp e cujo WhatsApp já voltou a
         // ficar conectado (ver lib/campaigns/instance-guard.ts) — ANTES de listar as RUNNING, pra elas
@@ -746,12 +761,12 @@ export async function runCampaigns(): Promise<{ checked: number; sent: number; f
             // propósito: só se importa com WhatsApp quando há um ENVIO a fazer. A expiração "Não
             // respondeu" e o fechamento (DONE) mais abaixo são contabilidade por tempo, não dependem
             // do WhatsApp, e não podem congelar porque ele caiu.
-            async function canSendNow(instanceId: string): Promise<boolean> {
+            async function canSendNow(instanceId: string, plannedAt: Date | null = null): Promise<boolean> {
               return (
                 (await ensureInstanceReadyOrPause(org.id, campaign.id, instanceId)) &&
                 isWithinSchedule(campaign) &&
                 !(await dailyCapReached(campaign, instanceId)) &&
-                (await shouldSendNow(campaign))
+                (await shouldSendNow(campaign, plannedAt))
               );
             }
 
@@ -764,7 +779,7 @@ export async function runCampaigns(): Promise<{ checked: number; sent: number; f
             });
 
             if (recipient) {
-              if (!(await canSendNow(recipient.instanceId ?? campaign.instanceId))) continue; // ainda tem gente pra mandar, só não agora
+              if (!(await canSendNow(recipient.instanceId ?? campaign.instanceId, recipient.plannedAt))) continue; // ainda tem gente pra mandar, só não agora
               const outcome = await sendToRecipient(org.id, campaign, recipient, "initial");
               if (outcome === "sent") sent += 1;
               if (outcome === "failed") failed += 1;

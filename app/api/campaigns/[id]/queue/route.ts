@@ -13,6 +13,7 @@ import {
   reorderCampaignQueue,
   searchCampaignQueue,
 } from "@/lib/campaigns/queue";
+import { replanCampaign } from "@/lib/campaigns/plan-db";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +139,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const body = (await req.json().catch(() => null)) as { action?: unknown; id?: unknown; to?: unknown } | null;
+  // "Recalcular horários": `replan-preview` só mostra; `replan` grava.
+  if (body?.action === "replan-preview" || body?.action === "replan") {
+    const apply = body.action === "replan";
+    if (apply && campaign.status === "DRAFT") {
+      return NextResponse.json({ error: "Os horários são marcados quando a campanha começa." }, { status: 400 });
+    }
+    const summary = await replanCampaign(access.organizationId, id, apply);
+    if (!summary) return NextResponse.json({ error: "Não encontrada" }, { status: 404 });
+    if (apply) {
+      logAudit({
+        organizationId: access.organizationId,
+        actorUserId: access.userId,
+        actorName: access.session?.user.name ?? access.session?.user.email ?? "?",
+        action: "CAMPAIGN_QUEUE_REORDERED",
+        targetType: "Campaign",
+        targetId: id,
+        detail: `${campaign.name} — horários recalculados (${summary.pending} contato(s))`,
+        ip: getClientIp(req),
+      }).catch((err) => console.error("[audit-log] falha ao registrar recálculo de horários", err));
+    }
+    return NextResponse.json({ ok: true, ...summary });
+  }
+
   if (typeof body?.id !== "string" || !body.id) {
     return NextResponse.json({ error: "Pedido inválido." }, { status: 400 });
   }

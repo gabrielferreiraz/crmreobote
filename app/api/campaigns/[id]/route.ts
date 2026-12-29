@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
 import { runWithTenant } from "@/lib/tenant-context";
+import { planCampaign } from "@/lib/campaigns/plan-db";
 import { resolveCampaignInput, type CampaignInput } from "@/lib/campaigns/build";
 import { getDealScope, campaignScopeWhere } from "@/lib/team-scope";
 import { PAUSE_REASON, parsePauseReason } from "@/lib/campaigns/pause-reasons";
@@ -93,11 +94,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
       // Toda mudança MANUAL de status zera o motivo de pausa automática: pausar na mão é definitivo
       // (não retoma sozinha quando o WhatsApp voltar) e retomar/parar/iniciar não deixa motivo velho pra trás.
+      const wasDraft = (await prisma.campaign.count({ where: { id, organizationId: access.organizationId, status: "DRAFT" } })) === 1;
       const { count } = await prisma.campaign.updateMany({
         where: { id, organizationId: access.organizationId, ...campaignScopeWhere(scope) },
         data: { status: status as $Enums.CampaignStatus, pausedReason: null, pausedInstanceId: null },
       });
       if (count === 0) return NextResponse.json({ error: "Não encontrada" }, { status: 404 });
+      // Campanha que começa agora ganha os horários marcados (retomar pausa mantém os que já tem).
+      if (status === "RUNNING" && wasDraft) await planCampaign(access.organizationId, id);
       return NextResponse.json({ ok: true, status });
     }
 
@@ -134,8 +138,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if ((end as number) <= (start as number)) {
         return NextResponse.json({ error: "O horário final precisa ser depois do inicial" }, { status: 400 });
       }
-      // Limite de envios por dia (null = sem limite). Ausente no corpo = não mexe.
-      if (dailyCap !== undefined && dailyCap !== null && (!Number.isInteger(dailyCap) || (dailyCap as number) < 1 || (dailyCap as number) > 10_000)) {
+      // Limite de envios por dia: não dá pra tirar. Ausente no corpo = não mexe.
+      if (dailyCap !== undefined && (!Number.isInteger(dailyCap) || (dailyCap as number) < 1 || (dailyCap as number) > 10_000)) {
         return NextResponse.json({ error: "O limite diário precisa ser um número inteiro entre 1 e 10000" }, { status: 400 });
       }
       const weekdays = [...new Set(days as number[])].sort((a, b) => a - b);
@@ -145,7 +149,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           allowedWeekdays: weekdays,
           windowStartHour: start as number,
           windowEndHour: end as number,
-          ...(dailyCap !== undefined ? { dailyCap: dailyCap as number | null } : {}),
+          ...(dailyCap !== undefined ? { dailyCap: dailyCap as number } : {}),
         },
       });
       return NextResponse.json({
@@ -184,6 +188,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         messageTemplates: v.messageTemplates,
         delayMinSec: v.delayMinSec,
         delayMaxSec: v.delayMaxSec,
+        autoInterval: v.autoInterval,
         dailyCap: v.dailyCap,
         allowedWeekdays: v.allowedWeekdays,
         windowStartHour: v.windowStartHour,

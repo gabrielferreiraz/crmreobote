@@ -27,6 +27,7 @@ export type CampaignInput = {
   noReplyDays?: number;
   delayMinSec?: number;
   delayMaxSec?: number;
+  autoInterval?: boolean;
   dailyCap?: number | null;
   allowedWeekdays?: number[];
   windowStartHour?: number;
@@ -45,6 +46,7 @@ export type ResolvedCampaign = {
   noReplyDays: number | null;
   delayMinSec: number;
   delayMaxSec: number;
+  autoInterval: boolean;
   dailyCap: number | null;
   allowedWeekdays: number[];
   windowStartHour: number;
@@ -184,6 +186,7 @@ export async function resolveCampaignInput(
       noReplyDays: rmktWaves.length ? schedule.resolvedNoReplyDays : null,
       delayMinSec: schedule.resolvedDelayMinSec,
       delayMaxSec: schedule.resolvedDelayMaxSec,
+      autoInterval: input.autoInterval === true,
       dailyCap: schedule.resolvedDailyCap,
       allowedWeekdays: schedule.resolvedAllowedWeekdays,
       windowStartHour: schedule.resolvedWindowStartHour,

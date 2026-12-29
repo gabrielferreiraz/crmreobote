@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/require-role";
 import { dealScopeWhere } from "@/lib/deals/split";
 import { getSharedScope } from "@/lib/share-groups";
 import { runWithTenant } from "@/lib/tenant-context";
+import { planCampaign } from "@/lib/campaigns/plan-db";
 import { normalizePhoneNumber } from "@/lib/phone-normalize";
 import { resolvePreferredInstancesByOwner } from "@/lib/whatsapp/send";
 import { validateRmktAndDelay, type RmktWaveInput } from "@/lib/campaigns/validate-rmkt";
@@ -223,6 +224,7 @@ export async function POST(req: Request) {
         instanceId: recipientsData[0].instanceId,
         delayMinSec: resolvedDelayMinSec,
         delayMaxSec: resolvedDelayMaxSec,
+        autoInterval: (body as { autoInterval?: unknown }).autoInterval === true,
         dailyCap: resolvedDailyCap,
         allowedWeekdays: resolvedAllowedWeekdays,
         windowStartHour: resolvedWindowStartHour,
@@ -255,6 +257,7 @@ export async function POST(req: Request) {
       })),
       skipDuplicates: true,
     });
+    await planCampaign(organizationId, campaign.id);
 
     return NextResponse.json({
       campaignId: campaign.id,

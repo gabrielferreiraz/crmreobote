@@ -44,12 +44,20 @@ function trapTab(e: KeyboardEvent, panel: HTMLElement | null) {
   }
 }
 
+/** Lugar do cartão lateral na tela (null se não há ou está escondido): quem abre
+ * um balão junto ao modal usa o mesmo espaço, em vez de cobrir o cartão pela metade. */
+export function modalAsideRect(): DOMRect | null {
+  const rect = document.querySelector("[data-modal-aside]")?.getBoundingClientRect();
+  return rect && rect.width > 0 ? rect : null;
+}
+
 export function Modal({
   onClose,
   children,
   maxWidth = "max-w-sm",
   mobileSheet = false,
   panelClassName = "",
+  aside,
 }: {
   onClose: () => void;
   children: React.ReactNode;
@@ -58,6 +66,8 @@ export function Modal({
   mobileSheet?: boolean;
   /** Ajustes de layout para fluxos que controlam o proprio scroll. */
   panelClassName?: string;
+  /** Cartão informativo ao lado do painel (só em telas largas; sem controles dentro). */
+  aside?: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const idRef = useRef<symbol | null>(null);
@@ -131,7 +141,7 @@ export function Modal({
           // CHAPADO (sem blur) resolve isso sem reintroduzir o artefato
           // antigo — o que somava mal era blur-sobre-blur, não tinta lisa
           // por cima de algo já borrado uma vez.
-          className={`fixed inset-0 z-50 flex justify-center ${
+          className={`fixed inset-0 z-50 flex justify-center gap-3 ${
             mobileSheet ? "items-end p-0 lg:items-center lg:p-4" : "items-center p-4"
           } ${
             isNested ? "bg-neutral-900/30 dark:bg-neutral-950/45" : "bg-neutral-900/40 backdrop-blur-lg dark:bg-neutral-950/60"
@@ -161,6 +171,11 @@ export function Modal({
           >
             {children}
           </div>
+          {aside && (
+            <aside data-modal-aside className="surface-glass-panel scrollbar-thin hidden h-[90vh] w-80 shrink-0 overflow-y-auto rounded-xl p-5 lg:block">
+              {aside}
+            </aside>
+          )}
         </div>,
         // Sempre filho direto de <body> — nunca de um ancestral qualquer da
         // árvore (ex.: o <header> com backdrop-blur do layout). backdrop-filter

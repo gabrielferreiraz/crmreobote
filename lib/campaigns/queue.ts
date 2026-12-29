@@ -26,6 +26,8 @@ import {
   resolvePace,
   type QueuePace,
 } from "@/lib/campaigns/queue-estimate";
+import { effectiveSlots } from "@/lib/campaigns/plan";
+import { resequencePlan } from "@/lib/campaigns/plan-db";
 
 /** Onde a campanha está agora — decide a frase de status no topo da fila. */
 export type QueueState =
@@ -47,6 +49,8 @@ export type QueueItemView = {
   contactJobTitle: string | null;
   /** Horário previsto (ISO). null = a campanha não tem como enviar (ver QueueState "no-schedule"). */
   estimatedAt: string | null;
+  /** true = é o horário marcado (não uma previsão). */
+  fixed: boolean;
 };
 
 export type CampaignQueueView = {
@@ -58,6 +62,10 @@ export type CampaignQueueView = {
   offset: number;
   items: QueueItemView[];
   pace: QueuePace;
+  /** A fila tem horários marcados. */
+  planned: boolean;
+  /** Quantos passaram do horário marcado sem sair (só campanha rodando). */
+  overdue: number;
   /** Teto de envios por dia que vale hoje (menor entre o da campanha e o de aquecimento); null = sem teto. */
   dailyLimit: number | null;
   sentToday: number;
@@ -114,6 +122,45 @@ async function loadCampaignForQueue(organizationId: string, campaignId: string):
       instance: { select: { provider: true, firstConnectedAt: true } },
     },
   });
+}
+
+type Pacing = Awaited<ReturnType<typeof loadPacing>>;
+
+/** Horário das primeiras `count` posições: o marcado, quando existe; senão a previsão pelo ritmo. */
+async function loadSlots(campaign: CampaignForQueue, pacing: Pacing, now: Date, count: number) {
+  const base = {
+    now,
+    count,
+    schedule: campaign,
+    lastEventAt: pacing.lastEventAt,
+    dailyLimit: pacing.dailyLimit,
+    sentToday: pacing.sentToday,
+  };
+  const marks =
+    count > 0
+      ? await prisma.campaignRecipient.findMany({
+          where: { campaignId: campaign.id, status: "PENDING" },
+          orderBy: CAMPAIGN_QUEUE_ORDER_BY,
+          take: count,
+          select: { plannedAt: true },
+        })
+      : [];
+  if (!marks.some((m) => m.plannedAt)) {
+    return { planned: false, slots: estimateQueueSlots({ ...base, intervalSec: pacing.pace.intervalSec }).map((at) => ({ at, fixed: false })) };
+  }
+  const effective = effectiveSlots({
+    ...base,
+    planned: marks.map((m) => m.plannedAt),
+    fallbackSec: pacing.pace.intervalSec,
+    minSec: campaign.delayMinSec,
+    maxSec: campaign.delayMaxSec,
+  });
+  // "Fixo" = a previsão bate com o horário marcado.
+  const slots = effective.map(({ at }, i) => {
+    const mark = marks[i].plannedAt;
+    return { at, fixed: !!mark && Math.abs(at.getTime() - mark.getTime()) < 2 * 60_000 };
+  });
+  return { planned: true, slots };
 }
 
 /** Tudo que o horário previsto depende, medido AGORA no banco. */
@@ -230,15 +277,14 @@ export async function getCampaignQueue(
   // próxima hora pode precisar de mais posições que a página tem (campanha rápida: centenas por hora).
   const inNextHourGuess = Math.ceil(3600 / pacing.pace.intervalSec) + 2;
   const wanted = Math.min(total, MAX_SLOTS, Math.max(offset + rows.length, inNextHourGuess));
-  const slots = estimateQueueSlots({
-    now,
-    count: wanted,
-    intervalSec: pacing.pace.intervalSec,
-    lastEventAt: pacing.lastEventAt,
-    schedule: campaign,
-    dailyLimit: pacing.dailyLimit,
-    sentToday: pacing.sentToday,
-  });
+  const loaded = await loadSlots(campaign, pacing, now, wanted);
+  const slots = loaded.slots.map((s) => s.at);
+  const overdue =
+    loaded.planned && campaign.status === "RUNNING"
+      ? await prisma.campaignRecipient.count({
+          where: { campaignId, status: "PENDING", plannedAt: { lt: new Date(now.getTime() - 5 * 60_000) } },
+        })
+      : 0;
 
   const items: QueueItemView[] = rows.map((r, i) => ({
     id: r.id,
@@ -247,6 +293,7 @@ export async function getCampaignQueue(
     contactPhone: r.contact.whatsapp || r.contact.phone,
     contactJobTitle: r.contact.jobTitle,
     estimatedAt: slots[offset + i]?.toISOString() ?? null,
+    fixed: loaded.slots[offset + i]?.fixed ?? false,
   }));
 
   // Próxima hora: quantos, e os primeiros nomes.
@@ -275,6 +322,8 @@ export async function getCampaignQueue(
     offset,
     items,
     pace: pacing.pace,
+    planned: loaded.planned,
+    overdue,
     dailyLimit: pacing.dailyLimit,
     sentToday: pacing.sentToday,
     nextHour: {
@@ -319,15 +368,7 @@ export async function searchCampaignQueue(organizationId: string, campaignId: st
   const now = new Date();
   const pacing = await loadPacing(campaign, now);
   const deepest = Math.max(...matches.map((m) => rankById.get(m.id) ?? 0));
-  const slots = estimateQueueSlots({
-    now,
-    count: Math.min(deepest, 30_000),
-    intervalSec: pacing.pace.intervalSec,
-    lastEventAt: pacing.lastEventAt,
-    schedule: campaign,
-    dailyLimit: pacing.dailyLimit,
-    sentToday: pacing.sentToday,
-  });
+  const { slots } = await loadSlots(campaign, pacing, now, Math.min(deepest, 30_000));
 
   return matches
     .map((m) => {
@@ -338,7 +379,8 @@ export async function searchCampaignQueue(organizationId: string, campaignId: st
         contactName: m.contact.name,
         contactPhone: m.contact.whatsapp || m.contact.phone,
         contactJobTitle: m.contact.jobTitle,
-        estimatedAt: slots[rank - 1]?.toISOString() ?? null,
+        estimatedAt: slots[rank - 1]?.at.toISOString() ?? null,
+        fixed: slots[rank - 1]?.fixed ?? false,
       };
     })
     .filter((m) => m.rank > 0)
@@ -410,7 +452,10 @@ export async function reorderCampaignQueue(
       found.map((f) => ({ id: f.id, position: f.queuePosition ?? 0 })),
       orderedIds,
     );
-    if (updates.length > 0) await writePositions(tx, campaignId, updates);
+    if (updates.length > 0) {
+      await writePositions(tx, campaignId, updates);
+      await resequencePlan(tx, campaignId);
+    }
     return { changed: updates.length, ignored: ignored.length };
   }, WRITE_TX_OPTIONS);
 }
@@ -456,6 +501,7 @@ export async function moveCampaignQueueItem(
       where: { id: recipientId, campaignId, status: "PENDING" },
       data: { queuePosition: position },
     });
+    if (count === 1) await resequencePlan(tx, campaignId);
     return count === 1 ? { moved: true } : { moved: false, reason: "not-pending" as const };
   }, WRITE_TX_OPTIONS);
 }

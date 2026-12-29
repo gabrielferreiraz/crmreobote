@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DEFAULT_DAILY_CAP } from "@/lib/campaigns/plan";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
 import { runWithTenant } from "@/lib/tenant-context";
@@ -82,7 +83,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         messageTemplates: original.messageTemplates as Prisma.InputJsonValue,
         delayMinSec: original.delayMinSec,
         delayMaxSec: original.delayMaxSec,
-        dailyCap: original.dailyCap,
+        autoInterval: original.autoInterval,
+        dailyCap: original.dailyCap ?? DEFAULT_DAILY_CAP,
         allowedWeekdays: original.allowedWeekdays,
         windowStartHour: original.windowStartHour,
         windowEndHour: original.windowEndHour,

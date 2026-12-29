@@ -1,11 +1,12 @@
 "use client";
 
+import { DEFAULT_DAILY_CAP } from "@/lib/campaigns/plan";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCheck, CheckCircle2, Loader2, RefreshCw, Image as ImageIcon, Video } from "lucide-react";
-import { Modal } from "@/components/modal";
+import { Modal, modalAsideRect } from "@/components/modal";
 import { LoadingDots } from "@/components/loading-dots";
-import { BulkCampaignScheduleFields, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
+import { BulkCampaignScheduleFields, SendForecastCard, scheduleProblem, sendTiming, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
 import { BulkScriptPicker, type BulkScriptOption } from "@/components/bulk-script-picker";
 import { RmktWavesFields } from "@/components/rmkt-waves-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -22,7 +23,7 @@ type SendResult = {
   skippedNoInstance: number;
   skippedDuplicateContact: number;
 };
-type PreviewPosition = { top: number; left: number; maxHeight: number };
+type PreviewPosition = { width?: number; height?: number; top: number; left: number; maxHeight: number };
 type ScriptPreview = { script: ScriptOption; messages: string[] } & PreviewPosition;
 
 const DEFAULT_DELAY_MIN = 120;
@@ -63,9 +64,10 @@ export function BulkSendMessageDialog({
   const previewAnchorRef = useRef<HTMLElement | null>(null);
   const rmkt = useRmktWaves();
   const [schedule, setSchedule] = useState<BulkCampaignSchedule>({
+    autoInterval: true,
     delayMinSec: DEFAULT_DELAY_MIN,
     delayMaxSec: DEFAULT_DELAY_MAX,
-    dailyCap: "",
+    dailyCap: String(DEFAULT_DAILY_CAP),
     allowedWeekdays: [1, 2, 3, 4, 5],
     windowStartHour: "9",
     windowEndHour: "18",
@@ -118,6 +120,10 @@ export function BulkSendMessageDialog({
   }
 
   function getPreviewPosition(anchor: HTMLElement): PreviewPosition {
+    // Com o cartão lateral na tela, a prévia ocupa o lugar dele.
+    const aside = modalAsideRect();
+    if (aside) return { top: aside.top, left: aside.left, maxHeight: aside.height, width: aside.width, height: aside.height };
+
     const gutter = 12;
     const preferredWidth = 360;
     const preferredHeight = 420;
@@ -157,7 +163,7 @@ export function BulkSendMessageDialog({
   function hidePreviewSoon() {
     if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current);
     if (previewOpenTimer.current) clearTimeout(previewOpenTimer.current);
-    previewCloseTimer.current = setTimeout(() => setPreview(null), 120);
+    previewCloseTimer.current = setTimeout(() => setPreview(null), 350);
   }
 
   useEffect(() => {
@@ -210,8 +216,7 @@ export function BulkSendMessageDialog({
         dealIds,
         scriptIds,
         ...rmkt.serialize(),
-        delayMinSec: schedule.delayMinSec,
-        delayMaxSec: schedule.delayMaxSec,
+        ...sendTiming(schedule, dealIds.length),
         dailyCap: schedule.dailyCap === "" ? null : Number(schedule.dailyCap),
         allowedWeekdays: schedule.allowedWeekdays,
         windowStartHour: schedule.windowStartHour === "" ? Number.NaN : Number(schedule.windowStartHour),
@@ -268,7 +273,7 @@ export function BulkSendMessageDialog({
 
   return (
     <>
-    <Modal onClose={onClose} maxWidth="max-w-lg">
+    <Modal onClose={onClose} maxWidth="max-w-lg" aside={<SendForecastCard value={schedule} count={dealIds.length} />}>
       <h2 className="mb-1 text-xl font-semibold text-neutral-900 dark:text-neutral-100">Enviar mensagens</h2>
       <p className="mb-5 text-base text-neutral-500 dark:text-neutral-400">
         {dealIds.length} negócio{dealIds.length === 1 ? "" : "s"} selecionado{dealIds.length === 1 ? "" : "s"}
@@ -305,7 +310,7 @@ export function BulkSendMessageDialog({
             funciona). */}
         <RmktWavesFields rmkt={rmkt} scripts={scripts ?? []} dealsContext />
 
-        <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} />
+        <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} contactCount={dealIds.length} />
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
@@ -316,7 +321,7 @@ export function BulkSendMessageDialog({
           <button
             type="button"
             onClick={handleSend}
-            disabled={sending || !canSend || schedule.delayMaxSec < schedule.delayMinSec || schedule.allowedWeekdays.length === 0}
+            disabled={sending || !canSend || scheduleProblem(schedule) !== null}
             className="btn-primary"
           >
             {sending && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />}
@@ -342,7 +347,7 @@ export function BulkSendMessageDialog({
           }}
           onMouseLeave={hidePreviewSoon}
           className="animate-pop-in scrollbar-thin fixed z-[70] max-h-[420px] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-neutral-200 bg-[#efeae2] shadow-xl motion-reduce:animate-none dark:border-neutral-700 dark:bg-[#0b141a]"
-          style={{ top: preview.top, left: preview.left, maxHeight: preview.maxHeight }}
+          style={{ top: preview.top, left: preview.left, maxHeight: preview.maxHeight, width: preview.width, height: preview.height }}
         >
           <div className="flex items-center justify-between gap-3 bg-[#075e54] px-3 py-2.5 text-white dark:bg-[#202c33]">
             <div className="flex min-w-0 items-center gap-2">

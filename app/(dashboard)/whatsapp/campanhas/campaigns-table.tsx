@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_DAILY_CAP } from "@/lib/campaigns/plan";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -33,11 +34,11 @@ import {
 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { Badge, type BadgeTone } from "@/components/badge";
-import { Modal } from "@/components/modal";
+import { Modal, modalAsideRect } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingDots } from "@/components/loading-dots";
 import { Select } from "@/components/select";
-import { BulkCampaignScheduleFields, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
+import { BulkCampaignScheduleFields, SendForecastCard, scheduleProblem, sendTiming, type BulkCampaignSchedule } from "@/components/bulk-campaign-schedule-fields";
 import { BulkScriptPicker, type BulkScriptOption } from "@/components/bulk-script-picker";
 import { RmktWavesFields } from "@/components/rmkt-waves-fields";
 import { useRmktWaves, type WaveRow } from "@/lib/use-rmkt-waves";
@@ -78,6 +79,7 @@ type Campaign = {
   createdByName: string;
   delayMinSec: number;
   delayMaxSec: number;
+  autoInterval: boolean;
   dailyCap: number | null;
   allowedWeekdays: number[];
   windowStartHour: number;
@@ -105,6 +107,7 @@ type RawCampaign = {
   noReplyDays: number | null;
   delayMinSec: number;
   delayMaxSec: number;
+  autoInterval: boolean;
   dailyCap: number | null;
   allowedWeekdays: number[];
   windowStartHour: number;
@@ -114,7 +117,7 @@ type RawCampaign = {
 type InstanceOption = { id: string; label: string; connected: boolean };
 type ScriptOption = { id: string; name: string; steps: ScriptStep[] };
 type CampaignSetup = { scripts: ScriptOption[]; audienceOptions: AudienceOptions };
-type PreviewPosition = { top: number; left: number; maxHeight: number };
+type PreviewPosition = { width?: number; height?: number; top: number; left: number; maxHeight: number };
 type ScriptPreview = { script: BulkScriptOption; messages: string[] } & PreviewPosition;
 
 /** Ordem da lista: o que está acontecendo AGORA no topo (ver sortAndFilter
@@ -711,7 +714,7 @@ export function CampaignsTable({
                               </div>
                               <div>
                                 <dt className="text-xs text-neutral-500 dark:text-neutral-400">Intervalo entre envios</dt>
-                                <dd className="mt-0.5 font-medium tabular-nums text-neutral-800 dark:text-neutral-200">{campaign.delayMinSec}s a {campaign.delayMaxSec}s</dd>
+                                <dd className="mt-0.5 font-medium tabular-nums text-neutral-800 dark:text-neutral-200">{campaign.autoInterval ? "Automático" : `${campaign.delayMinSec}s a ${campaign.delayMaxSec}s`}</dd>
                               </div>
                               <div>
                                 <dt className="text-xs text-neutral-500 dark:text-neutral-400">Horário</dt>
@@ -1033,9 +1036,10 @@ function CampaignDialog({
   const selectedInstance = instances.find((i) => i.id === instanceId) ?? null;
   const [selectedScriptIds, setSelectedScriptIds] = useState<string[]>(initialScriptRefs.ids);
   const [schedule, setSchedule] = useState<BulkCampaignSchedule>({
+    autoInterval: editCampaign?.autoInterval ?? true,
     delayMinSec: editCampaign?.delayMinSec ?? 120,
     delayMaxSec: editCampaign?.delayMaxSec ?? 1200,
-    dailyCap: editCampaign?.dailyCap ? String(editCampaign.dailyCap) : "",
+    dailyCap: String(editCampaign?.dailyCap ?? DEFAULT_DAILY_CAP),
     allowedWeekdays: editCampaign?.allowedWeekdays ?? [1, 2, 3, 4, 5],
     windowStartHour: String(editCampaign?.windowStartHour ?? 9),
     windowEndHour: String(editCampaign?.windowEndHour ?? 18),
@@ -1115,6 +1119,10 @@ function CampaignDialog({
   }
 
   function getPreviewPosition(anchor: HTMLElement): PreviewPosition {
+    // Com o cartão lateral na tela, a prévia ocupa o lugar dele.
+    const aside = modalAsideRect();
+    if (aside) return { top: aside.top, left: aside.left, maxHeight: aside.height, width: aside.width, height: aside.height };
+
     const gutter = 12;
     const preferredWidth = 360;
     const preferredHeight = 420;
@@ -1148,7 +1156,7 @@ function CampaignDialog({
   function hideScriptPreviewSoon() {
     if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current);
     if (previewOpenTimer.current) clearTimeout(previewOpenTimer.current);
-    previewCloseTimer.current = setTimeout(() => setScriptPreview(null), 120);
+    previewCloseTimer.current = setTimeout(() => setScriptPreview(null), 350);
   }
 
   function refreshScriptPreview() {
@@ -1222,8 +1230,7 @@ function CampaignDialog({
       instanceId,
       scripts: selectedScriptIds.map((id) => ({ scriptId: id, weight: 1 })),
       ...rmkt.serialize(),
-      delayMinSec: schedule.delayMinSec,
-      delayMaxSec: schedule.delayMaxSec,
+      ...sendTiming(schedule, audienceCount ?? 0),
       dailyCap: schedule.dailyCap ? Number(schedule.dailyCap) : null,
       allowedWeekdays: schedule.allowedWeekdays,
       windowStartHour: Number(schedule.windowStartHour),
@@ -1256,8 +1263,7 @@ function CampaignDialog({
     !!instanceId &&
     selectedScriptIds.length > 0 &&
     rmkt.valid &&
-    schedule.delayMaxSec >= schedule.delayMinSec &&
-    schedule.allowedWeekdays.length > 0;
+    scheduleProblem(schedule) === null;
 
   const audienceBadge = audienceSelected ? (
     <span
@@ -1279,7 +1285,7 @@ function CampaignDialog({
 
   return (
     <>
-    <Modal onClose={onClose} maxWidth="max-w-xl">
+    <Modal onClose={onClose} maxWidth="max-w-xl" aside={<SendForecastCard value={schedule} count={audienceCount ?? 0} />}>
       <div className="mb-5 flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-light)] text-[var(--brand)] dark:bg-[var(--brand-subtle)]">
           <Megaphone className="h-5 w-5" strokeWidth={2} />
@@ -1379,7 +1385,7 @@ function CampaignDialog({
 
         <RmktWavesFields rmkt={rmkt} scripts={scripts} showNoReplyDays={false} />
 
-        <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} />
+        <BulkCampaignScheduleFields value={schedule} onChange={setSchedule} contactCount={audienceCount ?? 0} />
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
@@ -1413,7 +1419,7 @@ function CampaignDialog({
           }}
           onMouseLeave={hideScriptPreviewSoon}
           className="animate-pop-in scrollbar-thin fixed z-[70] max-h-[420px] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-neutral-200 bg-[#efeae2] shadow-xl motion-reduce:animate-none dark:border-neutral-700 dark:bg-[#0b141a]"
-          style={{ top: scriptPreview.top, left: scriptPreview.left, maxHeight: scriptPreview.maxHeight }}
+          style={{ top: scriptPreview.top, left: scriptPreview.left, maxHeight: scriptPreview.maxHeight, width: scriptPreview.width, height: scriptPreview.height }}
         >
           <div className="flex items-center justify-between gap-3 bg-[#075e54] px-3 py-2.5 text-white dark:bg-[#202c33]">
             <div className="flex min-w-0 items-center gap-2">

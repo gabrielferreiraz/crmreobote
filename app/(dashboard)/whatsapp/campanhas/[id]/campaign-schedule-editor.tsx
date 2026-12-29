@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock3, Loader2, Pencil } from "lucide-react";
+import { ReplanDialog } from "@/components/campaigns-replan-dialog";
+import { DEFAULT_DAILY_CAP } from "@/lib/campaigns/plan";
 
 const WEEKDAYS = [
   { value: 0, label: "Dom" },
@@ -41,9 +43,10 @@ export function CampaignScheduleEditor({
   const [days, setDays] = useState(allowedWeekdays);
   const [start, setStart] = useState(String(windowStartHour));
   const [end, setEnd] = useState(String(windowEndHour));
-  const [cap, setCap] = useState(dailyCap != null ? String(dailyCap) : "");
+  const [cap, setCap] = useState(String(dailyCap ?? DEFAULT_DAILY_CAP));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [askReplan, setAskReplan] = useState(false);
 
   const summary = `Das ${windowStartHour}h às ${windowEndHour}h · ${allowedWeekdays.map((d) => WEEKDAYS[d]?.label).join(", ")} · ${dailyCap != null ? `até ${dailyCap} por dia` : "sem limite diário"}`;
 
@@ -51,6 +54,7 @@ export function CampaignScheduleEditor({
     setDays(allowedWeekdays);
     setStart(String(windowStartHour));
     setEnd(String(windowEndHour));
+    setCap(String(dailyCap ?? DEFAULT_DAILY_CAP));
     setError(null);
     setEditing(true);
   }
@@ -61,8 +65,8 @@ export function CampaignScheduleEditor({
     if (days.length === 0) return setError("Escolha ao menos um dia da semana.");
     if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || s > 23 || e < 0 || e > 23) return setError("O horário precisa estar entre 0h e 23h.");
     if (e <= s) return setError("O horário final precisa ser depois do inicial.");
-    const capValue = cap.trim() === "" ? null : Number(cap);
-    if (capValue !== null && (!Number.isInteger(capValue) || capValue < 1 || capValue > 10000)) return setError("O limite diário precisa ser um número inteiro entre 1 e 10000 (ou deixe em branco para sem limite).");
+    const capValue = Number(cap);
+    if (!Number.isInteger(capValue) || capValue < 1 || capValue > 10000) return setError("Informe o limite diário: um número inteiro a partir de 1.");
 
     setSaving(true);
     setError(null);
@@ -78,11 +82,13 @@ export function CampaignScheduleEditor({
       return setError((data as { error?: string }).error ?? "Não foi possível salvar o horário.");
     }
     setEditing(false);
+    setAskReplan(true);
     router.refresh();
   }
 
   return (
     <section className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950" aria-label="Horário de envio">
+      {askReplan && <ReplanDialog campaignId={id} onlyIfPlanned onClose={() => setAskReplan(false)} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm">
           <Clock3 className="h-4 w-4 shrink-0 text-neutral-400" strokeWidth={2} />
@@ -109,8 +115,8 @@ export function CampaignScheduleEditor({
 
           <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
             <span>Enviar no máximo</span>
-            <input type="number" min={1} max={10000} value={cap} onChange={(e) => setCap(e.target.value)} placeholder="sem limite" className="field-input w-28 px-2 py-1 text-center" aria-label="Limite de envios por dia" />
-            <span>mensagens por dia (em branco = sem limite)</span>
+            <input type="number" min={1} max={10000} value={cap} onChange={(e) => setCap(e.target.value)} className="field-input w-28 px-2 py-1 text-center" aria-label="Limite de envios por dia" />
+            <span>mensagens por dia</span>
           </div>
 
           <div className="flex flex-wrap gap-1.5">

@@ -99,7 +99,7 @@ export async function wonValueByPerson(args: {
   // estouro — sem ela, o TypeScript ainda precisa inferir o tipo completo e
   // complexo de `prisma`/`args.db` antes de aplicar os casts, voltando a
   // estourar quando o schema cresce mais (como aconteceu de novo em 12/2026).
-  const rawClient: unknown = args.db ?? prisma;
+  const rawClient: unknown = args.db ? (args.db as unknown) : (prisma as unknown);
   const client = rawClient as Prisma.TransactionClient;
   const wanted = new Set(personIds);
 
@@ -149,7 +149,9 @@ export async function wonSplitAdjustments(args: {
   db?: Prisma.TransactionClient;
 }): Promise<Map<string, WonAdjustment>> {
   const { organizationId, scope, filters } = args;
-  const client = (args.db ?? prisma) as Prisma.TransactionClient;
+  // Cast em dois passos (ver wonValueByPerson): evita o estouro de profundidade do TypeScript.
+  const rawClient: unknown = args.db ? (args.db as unknown) : (prisma as unknown);
+  const client = rawClient as Prisma.TransactionClient;
   const adjustments = new Map<string, WonAdjustment>();
 
   const inScope = (userId: string) => scope.type === "all" || scope.ownerIds.includes(userId);

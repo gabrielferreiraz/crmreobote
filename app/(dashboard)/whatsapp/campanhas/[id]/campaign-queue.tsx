@@ -7,6 +7,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDownToLine, ArrowUpToLine, CalendarClock, Check, Clock3, GripVertical, Info, ListOrdered, Loader2, Maximize2, Minimize2, Pencil, Search, UserRoundX, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { REPLANNED_EVENT, ReplanDialog } from "@/components/campaigns-replan-dialog";
 import { trackUse } from "@/lib/feature-usage/track";
 import { requestJson } from "@/lib/client-request";
 import { useVisiblePoll } from "@/lib/use-visible-poll";
@@ -109,7 +110,7 @@ function savedNotice(changed: number, ignored: number, refreshed: boolean): stri
   return parts.join(" ");
 }
 
-function TimeChip({ iso, soon }: { iso: string | null; soon?: boolean }) {
+function TimeChip({ iso, soon, fixed }: { iso: string | null; soon?: boolean; fixed?: boolean }) {
   return (
     <span
       className={`inline-flex min-w-[4rem] shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums ${
@@ -117,9 +118,9 @@ function TimeChip({ iso, soon }: { iso: string | null; soon?: boolean }) {
           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
           : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
       }`}
-      title="Horário previsto — depende do ritmo real de envio"
+      title={fixed ? "Horário marcado" : "Horário previsto — depende do ritmo real de envio"}
     >
-      {iso ? `~${timeOf(iso)}` : "—"}
+      {iso ? `${fixed ? "" : "~"}${timeOf(iso)}` : "—"}
     </span>
   );
 }
@@ -140,6 +141,7 @@ function SortableRow({
   position,
   slotIso,
   soon,
+  fixed,
   showBottom,
   disabled,
   onTop,
@@ -149,6 +151,7 @@ function SortableRow({
   position: number;
   slotIso: string | null;
   soon: boolean;
+  fixed: boolean;
   showBottom: boolean;
   disabled: boolean;
   onTop: () => void;
@@ -175,7 +178,7 @@ function SortableRow({
         <GripVertical className="h-4 w-4" strokeWidth={2} />
       </button>
       <span className="w-8 shrink-0 text-right text-xs tabular-nums text-neutral-400 dark:text-neutral-500">#{position}</span>
-      <TimeChip iso={slotIso} soon={soon} />
+      <TimeChip iso={slotIso} soon={soon} fixed={fixed} />
       <PersonLine item={item} />
       <button
         type="button"
@@ -227,6 +230,10 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
   const [recipientToRemove, setRecipientToRemove] = useState<QueueItemView | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [showingAll, setShowingAll] = useState(false);
+  const [replanning, setReplanning] = useState(false);
+  // "Vale a pena recalcular?" — sobe depois de remover alguém; some ao manter como está ou recalcular.
+  const [slotFreed, setSlotFreed] = useState(false);
+  const [keptOverdue, setKeptOverdue] = useState(false);
   const [query, setQuery] = useState("");
   // O resultado da busca guarda o TERMO que o gerou: "buscando" e "sem busca" saem de comparar termo x resultado.
   const [found, setFound] = useState<{ term: string; items: QueueItemView[] } | null>(null);
@@ -280,6 +287,16 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
     },
     [fetchQueue],
   );
+
+  // Horários recalculados (aqui ou pelo "Enviar agora"): recarrega a fila.
+  useEffect(() => {
+    function onReplanned() {
+      setSlotFreed(false);
+      void refresh(limitRef.current);
+    }
+    window.addEventListener(REPLANNED_EVENT, onReplanned);
+    return () => window.removeEventListener(REPLANNED_EVENT, onReplanned);
+  }, [refresh]);
 
   // Atualiza sozinha (a fila anda enquanto a campanha envia) — só quando NÃO está editando e a aba está à vista.
   // Resposta que chega depois de a edição começar é descartada: a lista que a pessoa está arrastando não pode mudar por baixo dela.
@@ -475,6 +492,7 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
         return;
       }
       setNotice(`${item.contactName} foi removido da fila.`);
+      if (view.planned) setSlotFreed(true);
       setQuery("");
       setFound(null);
       await refresh(limitRef.current);
@@ -547,6 +565,12 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
               {expanded ? "Compactar" : "Mostrar tudo"}
             </button>
           )}
+          {view.canEdit && view.state !== "not-started" && view.total > 0 && !editing && (
+            <button type="button" onClick={() => setReplanning(true)} className="btn-secondary btn-sm">
+              <Clock3 className="h-4 w-4" strokeWidth={2} />
+              Recalcular horários
+            </button>
+          )}
           {canEditNow && !editing && (
             <button type="button" onClick={enterEdit} disabled={starting} className="btn-secondary btn-sm">
               {starting ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} /> : <Pencil className="h-4 w-4" strokeWidth={2} />}
@@ -578,6 +602,30 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
           {view.dailyLimit !== null && ` · Teto de ${view.dailyLimit}/dia (${view.sentToday} hoje).`}
         </p>
       </div>
+
+      {view.canEdit && !editing && (slotFreed || (view.overdue > 0 && !keptOverdue)) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-500/10 dark:text-amber-200">
+          <Info className="h-4 w-4 shrink-0" strokeWidth={2} />
+          <span className="min-w-0 flex-1">
+            {view.overdue > 0
+              ? `${view.overdue} contato${view.overdue === 1 ? " passou" : "s passaram"} do horário marcado.`
+              : "Ficou um horário vago na fila."}{" "}
+            Quer recalcular os horários?
+          </span>
+          <button type="button" onClick={() => setReplanning(true)} className="btn-primary btn-sm">Recalcular</button>
+          <button
+            type="button"
+            onClick={() => {
+              setSlotFreed(false);
+              setKeptOverdue(true);
+            }}
+            className="btn-secondary btn-sm"
+          >
+            Manter como está
+          </button>
+        </div>
+      )}
+      {replanning && <ReplanDialog campaignId={campaignId} onClose={() => setReplanning(false)} />}
 
       {/* Próxima hora */}
       <div className="-mx-3 border-y border-emerald-200 bg-emerald-50 px-3 py-3 dark:border-emerald-900/60 dark:bg-emerald-500/10 sm:-mx-4 sm:px-4">
@@ -653,7 +701,7 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
               {results.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 px-2 py-1.5 dark:border-neutral-800">
                   <span className="w-12 shrink-0 text-right text-xs tabular-nums text-neutral-400 dark:text-neutral-500">#{r.rank}</span>
-                  <TimeChip iso={r.estimatedAt} soon={isSoon(r.estimatedAt)} />
+                  <TimeChip iso={r.estimatedAt} soon={isSoon(r.estimatedAt)} fixed={r.fixed} />
                   <PersonLine item={r} />
                   {editing && (
                     <div className="flex items-center gap-1.5">
@@ -715,6 +763,7 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
                     position={index + 1}
                     slotIso={slots[index] ?? null}
                     soon={isSoon(slots[index] ?? null)}
+                    fixed={view.items[index]?.fixed ?? false}
                     showBottom={loadedAll}
                     disabled={saving}
                     onTop={() => moveInDraft(item.id, "top")}
@@ -741,7 +790,7 @@ export function CampaignQueue({ campaignId, initial }: { campaignId: string; ini
                 {group.items.map(({ item, index }) => (
                   <li key={item.id} className="flex items-center gap-2 px-1 py-1">
                     <span className="w-9 shrink-0 text-right text-xs tabular-nums text-neutral-400 dark:text-neutral-500">#{index + 1}</span>
-                    <TimeChip iso={slots[index] ?? null} soon={isSoon(slots[index] ?? null)} />
+                    <TimeChip iso={slots[index] ?? null} soon={isSoon(slots[index] ?? null)} fixed={view.items[index]?.fixed ?? false} />
                     <PersonLine item={item} />
                     {view.canEdit && (
                       <button

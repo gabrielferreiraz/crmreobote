@@ -933,6 +933,8 @@ model Campaign {
   delayMinSec Int  @default(30)
   delayMaxSec Int  @default(90)
   dailyCap    Int? // null = sem teto
+  // O sistema calcula o intervalo: cada dia é distribuído dentro da janela (ver lib/campaigns/plan.ts).
+  autoInterval Boolean @default(false)
 
   // Janela de envio em horário de Brasília — 0=domingo…6=sábado.
   allowedWeekdays Int[] @default([1, 2, 3, 4, 5])
@@ -1038,6 +1040,10 @@ model CampaignRecipient {
   // antes do versionamento existir, tratado como versão 1 nos relatórios.
   scriptVersion         Int?
   followUpScriptVersion Int?
+
+  // Horário MARCADO do envio inicial (ver lib/campaigns/plan.ts). null = campanha
+  // sem horários marcados, que segue o ritmo por intervalo de sempre.
+  plannedAt DateTime?
 
   repliedAt DateTime? // Marcado pelo webhook de mensagem recebida (lib/whatsapp/events.ts).
 

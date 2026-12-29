@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, Pause, Play, Send, Waves } from "lucide-react";
 import { DuplicateCampaignButton } from "../duplicate-campaign-button";
 import { trackUse } from "@/lib/feature-usage/track";
+import { ReplanDialog } from "@/components/campaigns-replan-dialog";
 
 type CampaignStatus = "DRAFT" | "RUNNING" | "PAUSED" | "DONE";
 
@@ -31,6 +32,7 @@ export function CampaignActions({
   // desabilitar/mudar o texto do outro por engano (ver sendNow abaixo).
   const [sendingNow, setSendingNow] = useState<"initial" | "wave" | null>(null);
   const [sendNowResult, setSendNowResult] = useState<string | null>(null);
+  const [askReplan, setAskReplan] = useState(false);
 
   async function setStatus(next: "RUNNING" | "PAUSED") {
     setTogglingStatus(true);
@@ -76,6 +78,7 @@ export function CampaignActions({
       return;
     }
     trackUse("campanhas.enviar-agora");
+    setAskReplan(true);
     setSendNowResult(
       data.outcome === "sent"
         ? "Mensagem enviada agora!"
@@ -88,6 +91,7 @@ export function CampaignActions({
 
   return (
     <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
+      {askReplan && <ReplanDialog campaignId={id} onlyIfPlanned onClose={() => setAskReplan(false)} />}
       {(status === "PAUSED" || (status === "DRAFT" && !scheduledAt)) && (
         <button type="button" disabled={togglingStatus} onClick={() => setStatus("RUNNING")} className="btn-primary">
           {togglingStatus ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} /> : <Play className="h-4 w-4" strokeWidth={2} />}

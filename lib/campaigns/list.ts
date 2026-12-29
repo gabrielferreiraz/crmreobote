@@ -20,6 +20,7 @@ export type CampaignSummary = {
   createdByName: string;
   delayMinSec: number;
   delayMaxSec: number;
+  autoInterval: boolean;
   dailyCap: number | null;
   allowedWeekdays: number[];
   windowStartHour: number;
@@ -67,6 +68,7 @@ export async function listCampaigns(organizationId: string, scope: DealScope): P
       audienceFilter: true,
       delayMinSec: true,
       delayMaxSec: true,
+      autoInterval: true,
       dailyCap: true,
       allowedWeekdays: true,
       windowStartHour: true,
@@ -130,6 +132,7 @@ export async function listCampaigns(organizationId: string, scope: DealScope): P
       createdByName: c.createdBy.name,
       delayMinSec: c.delayMinSec,
       delayMaxSec: c.delayMaxSec,
+      autoInterval: c.autoInterval,
       dailyCap: c.dailyCap,
       allowedWeekdays: c.allowedWeekdays,
       windowStartHour: c.windowStartHour,
@@ -591,6 +594,7 @@ export async function getCampaignDetail(
     createdByName: campaign.createdBy.name,
     delayMinSec: campaign.delayMinSec,
     delayMaxSec: campaign.delayMaxSec,
+    autoInterval: campaign.autoInterval,
     dailyCap: campaign.dailyCap,
     allowedWeekdays: campaign.allowedWeekdays,
     windowStartHour: campaign.windowStartHour,

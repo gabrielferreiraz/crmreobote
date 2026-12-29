@@ -47,6 +47,7 @@ export async function POST(req: Request) {
         messageTemplates: v.messageTemplates,
         delayMinSec: v.delayMinSec,
         delayMaxSec: v.delayMaxSec,
+        autoInterval: v.autoInterval,
         dailyCap: v.dailyCap,
         allowedWeekdays: v.allowedWeekdays,
         windowStartHour: v.windowStartHour,
