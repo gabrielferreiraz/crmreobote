@@ -14,6 +14,7 @@ import { listDevices } from "@/lib/phone-devices/server";
 import { planLine, type LinePlan } from "@/lib/phone-devices/line-transfer";
 import { effectiveStatus, STATUS_LABELS, type DeviceRow } from "@/lib/phone-devices/types";
 import { encryptCredential } from "@/lib/security/credential-crypto";
+import { sendPushToUser } from "@/lib/push";
 import { enqueueWebhookEvent, buildMemberWebhookPayload } from "@/lib/webhooks/enqueue";
 
 export const dynamic = "force-dynamic";
@@ -314,6 +315,26 @@ export async function POST(req: Request) {
       });
     }
 
+    // Sem número de celular cadastrado para a pessoa: deixa um lembrete no sino (tarefa) e manda push
+    // para quem criou, para cadastrar o número depois em Celulares e Tablets.
+    const withLine = await prisma.phoneDevice.count({ where: { organizationId: access.organizationId, holderMemberId: membership.id, line1: { not: null } } });
+    let missingNumberReminder = false;
+    if (withLine === 0) {
+      missingNumberReminder = true;
+      await prisma.task
+        .create({
+          data: {
+            organizationId: access.organizationId,
+            ownerId: access.userId,
+            type: "OTHER",
+            title: `Cadastrar número do celular: ${membership.user.name}`,
+            description: "Usuário criado sem número de celular. Cadastre em Celulares e Tablets e conclua esta tarefa.",
+            dueAt: new Date(),
+          },
+        })
+        .catch((err) => console.error("[members] falha ao criar lembrete do número do celular", err));
+    }
+
     await logAudit({
       organizationId: access.organizationId,
       actorUserId: access.userId,
@@ -335,6 +356,14 @@ export async function POST(req: Request) {
     })
       .then((payload) => enqueueWebhookEvent(access.organizationId, "member.created", payload))
       .catch((err) => console.error("[webhooks] falha ao enfileirar member.created", err));
+
+    if (missingNumberReminder) {
+      sendPushToUser(access.userId, {
+        title: "Cadastrar número do celular",
+        body: `${membership.user.name} foi criado sem número de celular.`,
+        url: "/celulares",
+      }).catch((err) => console.error("[members] falha ao mandar push do número do celular", err));
+    }
 
     return NextResponse.json({ membership, warning }, { status: 201 });
   });
