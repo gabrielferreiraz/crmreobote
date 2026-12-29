@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Smartphone, X } from "lucide-react";
 import { canonicalModel, PHONE_MODELS } from "@/lib/phone-devices/models";
 import { effectiveStatus, type DeviceRow } from "@/lib/phone-devices/types";
 
@@ -31,16 +30,16 @@ export function AvailableDevicePicker({
   onModelChange,
   picked,
   onPick,
-  onRemove,
+  onClear,
   onOpen,
 }: {
   devices: DeviceRow[];
   loading: boolean;
   model: string;
   onModelChange: (v: string) => void;
-  picked: PickedDevice[];
+  picked: PickedDevice | null;
   onPick: (d: PickedDevice) => void;
-  onRemove: (id: string) => void;
+  onClear: () => void;
   /** Chamado a cada vez que a lista abre — o pai atualiza os disponíveis. */
   onOpen?: () => void;
 }) {
@@ -57,29 +56,15 @@ export function AvailableDevicePicker({
   }, [open]);
 
   const q = model.trim().toLowerCase();
-  const pickedIds = new Set(picked.map((p) => p.id));
-  const filtered = devices.filter((d) => !pickedIds.has(d.id) && (!q || `${d.model} ${d.imei1 ?? ""} ${d.imei2 ?? ""} ${d.line1 ?? ""}`.toLowerCase().includes(q)));
-  const newModels = picked.length > 0 ? [] : PHONE_MODELS.filter((m) => !q || m.toLowerCase().includes(q));
+    const filtered = devices.filter((d) => (!q || `${d.model} ${d.imei1 ?? ""} ${d.imei2 ?? ""} ${d.line1 ?? ""}`.toLowerCase().includes(q)));
+  const newModels = PHONE_MODELS.filter((m) => !q || m.toLowerCase().includes(q));
 
   return (
     <div ref={boxRef} className="relative">
-      {picked.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap gap-1.5">
-          {picked.map((p) => (
-            <span key={p.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 py-0.5 pl-2 pr-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <Smartphone className="h-3 w-3" strokeWidth={2} />
-              {p.type === "TABLET" ? "Tablet" : "Celular"}: {p.model}
-              {lastDigits(p.imei) ? ` ${lastDigits(p.imei)}` : ""}
-              <button type="button" onClick={() => onRemove(p.id)} aria-label="Remover aparelho" className="rounded-full p-0.5 hover:bg-emerald-100">
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       <input
         value={model}
         onChange={(e) => {
+          if (picked) onClear();
           onModelChange(e.target.value);
           setOpen(true);
         }}
@@ -88,13 +73,13 @@ export function AvailableDevicePicker({
           onOpen?.();
         }}
         onClick={() => setOpen(true)}
-        onBlur={() => onModelChange(canonicalModel(model))}
-        placeholder={picked.length > 0 ? "Adicionar outro aparelho" : "Escolha um disponível ou digite"}
+        onBlur={() => { if (!picked) onModelChange(canonicalModel(model)); }}
+        placeholder="Escolha um disponível ou digite"
         className="field-input"
         autoComplete="off"
       />
       {open && (
-        <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-md border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="absolute left-0 z-30 w-[min(28rem,calc(100vw-3rem))] mt-1 max-h-72 overflow-y-auto rounded-md border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
           <p className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase text-neutral-400">Disponíveis agora</p>
           {loading && <p className="px-2 py-2 text-sm text-neutral-500">Carregando…</p>}
           {!loading && filtered.length === 0 && <p className="px-2 py-2 text-sm text-neutral-500">Nenhum aparelho disponível{q ? " com esse nome" : ""}.</p>}
@@ -105,7 +90,7 @@ export function AvailableDevicePicker({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onPick({ id: d.id, type: d.type, model: d.model, imei: d.imei1 ?? d.imei2, line: d.line1 });
-                onModelChange("");
+                onModelChange(d.model);
                 setOpen(false);
               }}
               className="flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -125,6 +110,7 @@ export function AvailableDevicePicker({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
+                    if (picked) onClear();
                     onModelChange(m);
                     setOpen(false);
                   }}

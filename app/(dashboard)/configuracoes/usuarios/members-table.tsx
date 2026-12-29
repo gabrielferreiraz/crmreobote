@@ -1153,7 +1153,7 @@ export function MembersTable({
       )}
 
       {open && (
-        <Modal onClose={() => {
+        <Modal maxWidth="max-w-xl" onClose={() => {
           setOpen(false);
           setNewMemberAcademyRequired(true);
         }}>
@@ -1232,22 +1232,23 @@ export function MembersTable({
                     loading={loadingPhones}
                     model={phoneModel}
                     onModelChange={setPhoneModel}
-                    picked={pickedDevices}
-                    onPick={(d) => setPickedDevices((l) => (l.some((x) => x.id === d.id) ? l : [...l, d]))}
-                    onRemove={(id) => setPickedDevices((l) => l.filter((x) => x.id !== id))}
+                    picked={pickedDevices[0] ?? null}
+                    onPick={(d) => {
+                      setPickedDevices([d]);
+                      setImei(d.imei ?? "");
+                    }}
+                    onClear={() => {
+                      setPickedDevices([]);
+                      setImei("");
+                    }}
                     onOpen={() => fetchAvailablePhones().then(setAvailablePhones).catch(() => {})}
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="field-label">IMEI</label>
-                  <input value={pickedDevices.length > 0 ? "" : imei} onChange={(e) => setImei(e.target.value)} disabled={pickedDevices.length > 0} inputMode="numeric" maxLength={20} placeholder="15 números" className="field-input disabled:opacity-60" />
+                  <input value={imei} onChange={(e) => setImei(e.target.value)} readOnly={pickedDevices.length > 0} inputMode="numeric" maxLength={20} placeholder="15 números" className="field-input read-only:opacity-70" />
                 </div>
               </div>
-              {pickedDevices.length > 0 && (
-                <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                  Os aparelhos escolhidos passam para esta pessoa com os dados que já têm cadastrados (número e IMEI acima são ignorados).
-                </p>
-              )}
             </div>
             {role !== "OWNER" && (
               <div className="space-y-1">
