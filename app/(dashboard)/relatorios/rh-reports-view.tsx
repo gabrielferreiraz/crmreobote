@@ -1,11 +1,15 @@
 import { Activity, Package, Smartphone, Tablet } from "lucide-react";
-import type { DeviceStats } from "@/lib/phone-devices/server";
+import type { DeviceStats, GroupStats } from "@/lib/phone-devices/server";
 import { ExportButton } from "./export-button";
+
+function breakdown(g: GroupStats) {
+  return `${g.inUse} em uso · ${g.available} disponíve${g.available === 1 ? "l" : "is"} · ${g.maintenance} em manutenção`;
+}
 
 export function RhReportsView({ stats }: { stats: DeviceStats }) {
   const cards = [
-    { label: "Celulares", icon: Smartphone, value: String(stats.phones.total), hint: `${stats.phones.inUse} em uso · ${stats.phones.stock} em estoque` },
-    { label: "Tablets", icon: Tablet, value: String(stats.tablets.total), hint: `${stats.tablets.inUse} em uso · ${stats.tablets.stock} em estoque` },
+    { label: "Celulares", icon: Smartphone, value: String(stats.phones.total), hint: breakdown(stats.phones) },
+    { label: "Tablets", icon: Tablet, value: String(stats.tablets.total), hint: breakdown(stats.tablets) },
     { label: "Índice de uso", icon: Activity, value: stats.usageRate === null ? "—" : `${stats.usageRate}%`, hint: "Aparelhos em uso sobre o total" },
     { label: "Ociosos", icon: Package, value: String(stats.idle), hint: "Disponíveis ou em manutenção" },
   ];

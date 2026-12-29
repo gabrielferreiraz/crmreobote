@@ -67,9 +67,12 @@ export async function listMemberOptions(organizationId: string): Promise<MemberO
   return members.map((m) => ({ id: m.id, name: m.user.name, email: m.user.email, area: m.area, active: m.active }));
 }
 
+/** Total e stock não contam perdidos; available + maintenance = stock. */
+export type GroupStats = { total: number; inUse: number; stock: number; available: number; maintenance: number };
+
 export type DeviceStats = {
-  phones: { total: number; inUse: number; stock: number };
-  tablets: { total: number; inUse: number; stock: number };
+  phones: GroupStats;
+  tablets: GroupStats;
   /** Aparelhos em uso sobre o total, em % (perdidos não entram no total). null se não há aparelho. */
   usageRate: number | null;
   /** Disponíveis ou em manutenção. */
@@ -80,8 +83,8 @@ export type DeviceStats = {
 /** Números da "Visão geral dos aparelhos". Chamar dentro de runWithTenant. */
 export async function getDeviceStats(organizationId: string): Promise<DeviceStats> {
   const rows = await prisma.phoneDevice.findMany({ where: { organizationId }, select: { type: true, status: true, holderMemberId: true, holderName: true } });
-  const phones = { total: 0, inUse: 0, stock: 0 };
-  const tablets = { total: 0, inUse: 0, stock: 0 };
+  const phones: GroupStats = { total: 0, inUse: 0, stock: 0, available: 0, maintenance: 0 };
+  const tablets: GroupStats = { total: 0, inUse: 0, stock: 0, available: 0, maintenance: 0 };
   let idle = 0;
   let lost = 0;
   for (const r of rows) {
@@ -90,7 +93,12 @@ export async function getDeviceStats(organizationId: string): Promise<DeviceStat
     const g = r.type === "TABLET" ? tablets : phones;
     g.total++;
     if (st === "EM_USO") g.inUse++;
-    else { g.stock++; idle++; }
+    else {
+      g.stock++;
+      idle++;
+      if (st === "MANUTENCAO") g.maintenance++;
+      else g.available++;
+    }
   }
   const total = phones.total + tablets.total;
   return { phones, tablets, usageRate: total ? Math.round(((phones.inUse + tablets.inUse) / total) * 100) : null, idle, lost };

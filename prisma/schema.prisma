@@ -193,6 +193,10 @@ model User {
   // o carrossel de aniversariantes do dashboard da TV (mês/dia atual, ver
   // app/tv) — nenhuma automação usa isso ainda.
   birthDate     DateTime? @db.Date
+  // Termo de Compromisso e Responsabilidade (celulares/tablets) — aceite no 1º
+  // acesso (ver lib/terms/equipment-term.tsx e app/api/terms/equipment).
+  acceptedTerm   Boolean   @default(false)
+  acceptedTermAt DateTime?
 
   accounts                    Account[]
   consultantCoupons           ConsultantCoupon[]

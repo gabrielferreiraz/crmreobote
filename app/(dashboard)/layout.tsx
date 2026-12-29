@@ -32,6 +32,9 @@ import { canUseSheets } from "@/lib/sheets/access";
 import { PushSubscriptionProvider } from "@/lib/use-push-subscription";
 import { DashboardShell } from "./dashboard-shell";
 import { isRhOnly } from "@/lib/areas";
+import { EquipmentTermGate } from "@/components/terms/equipment-term-gate";
+import { getTermDevices } from "@/lib/terms/equipment-term-data";
+import { brazilDateKey } from "@/lib/timezone";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -102,6 +105,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
   async function handleSignOut() {
     "use server";
     await signOut({ redirectTo: "/login" });
+  }
+
+  // Termo de responsabilidade pendente: o servidor NÃO renderiza o dashboard
+  // (nem as páginas filhas, nem a trava da Academy — o termo vem primeiro) até o aceite constar no banco — não dá para
+  // pular manipulando o frontend. As rotas de API também recusam (requireSession).
+  if (!membership.acceptedTerm) {
+    const termName = membership.name ?? session.user.name ?? session.user.email ?? "Consultor";
+    const [y, mo, d] = brazilDateKey().split("-");
+    return (
+      <EquipmentTermGate
+        name={termName}
+        dateLabel={`${d}/${mo}/${y}`}
+        devices={await getTermDevices(membership.organizationId, membership.userId)}
+        signOutAction={handleSignOut}
+      />
+    );
   }
 
   if (isCrmRestrictedByAcademy(membership.role, membership.area, membership.academyOnboardingStatus)) {

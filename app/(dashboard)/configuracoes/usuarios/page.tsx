@@ -22,7 +22,7 @@ export default async function UsuariosSettingsPage() {
         where: { organizationId },
         orderBy: { createdAt: "asc" },
         include: {
-          user: { select: { id: true, name: true, email: true, image: true, birthDate: true } },
+          user: { select: { id: true, name: true, email: true, image: true, birthDate: true, acceptedTerm: true, acceptedTermAt: true } },
           team: { select: { id: true, name: true } },
         },
       }),
@@ -72,6 +72,8 @@ export default async function UsuariosSettingsPage() {
           canToggleActive={membership?.area === "RECURSOS_HUMANOS"}
           previewName={session.user.name ?? "Consultor"}
           // Senha que já vem preenchida no cadastro: fica só no ambiente do servidor e só vai para quem pode cadastrar.
+          // Senha do CRM que já vem preenchida (DEFAULT_CRM_PASSWORD); sem ela, usa a mesma padrão do Gmail.
+          defaultCrmPassword={session.user.role === "OWNER" || membership?.area === "RECURSOS_HUMANOS" ? (process.env.DEFAULT_CRM_PASSWORD ?? process.env.DEFAULT_MEMBER_PASSWORD ?? "") : ""}
           defaultPassword={session.user.role === "OWNER" || membership?.area === "RECURSOS_HUMANOS" ? (process.env.DEFAULT_MEMBER_PASSWORD ?? "") : ""}
         />
       </div>

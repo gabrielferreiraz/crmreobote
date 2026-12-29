@@ -23,6 +23,7 @@ import {
 import { CredentialsSection } from "./credentials-section";
 import { EmployeesPhones } from "./employees-phones";
 import { ChipsSection, listChips } from "./chips-section";
+import { applyStatus, StatusFilter, type StatusFilterValue } from "./status-filter";
 
 const STATUS_STYLE: Record<DeviceStatusValue, string> = {
   DISPONIVEL: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
@@ -212,13 +213,16 @@ function FragmentRow({ children }: { children: React.ReactNode }) {
 }
 
 /** Colaboradores (consultores): um cartão por modelo de celular. */
-function CollaboratorsPhones({ phones, allPhones, onEdit, onDelete }: { phones: DeviceRow[]; allPhones: DeviceRow[]; onEdit: (d: DeviceRow) => void; onDelete: (d: DeviceRow) => void }) {
+function CollaboratorsPhones({ phones: allMatching, allPhones, onEdit, onDelete }: { phones: DeviceRow[]; allPhones: DeviceRow[]; onEdit: (d: DeviceRow) => void; onDelete: (d: DeviceRow) => void }) {
+  const [status, setStatus] = useState<StatusFilterValue>("TODOS");
+  const phones = applyStatus(allMatching, status);
   return (
     <section className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Colaboradores</h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400">Consultores, separados por modelo de celular.</p>
       </div>
+      <StatusFilter devices={allMatching} value={status} onChange={setStatus} />
       {phones.length === 0 ? (
         <DeviceSection kind="CELULAR" devices={[]} total={allPhones.length} onEdit={onEdit} onDelete={onDelete} />
       ) : groupByModel(phones).map(([model, list]) => isCountOnly(list) ? (
@@ -340,6 +344,7 @@ export function DevicesView({ devices, members, credentials, inactiveDevices }: 
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [section, setSection] = useState<SectionKey>("TABLETS");
+  const [tabletStatus, setTabletStatus] = useState<StatusFilterValue>("TODOS");
   const [editing, setEditing] = useState<DeviceRow | "new" | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -448,7 +453,8 @@ export function DevicesView({ devices, members, credentials, inactiveDevices }: 
         </nav>
 
         <div className="min-w-0 flex-1 space-y-6">
-          {section === "TABLETS" && <DeviceSection kind="TABLET" devices={tablets} total={devices.filter((d) => d.type === "TABLET").length} onEdit={openEdit} onDelete={(d) => { setDeleteError(null); setToDelete(d); }} />}
+          {section === "TABLETS" && <StatusFilter devices={tablets} value={tabletStatus} onChange={setTabletStatus} />}
+          {section === "TABLETS" && <DeviceSection kind="TABLET" devices={applyStatus(tablets, tabletStatus)} total={devices.filter((d) => d.type === "TABLET").length} onEdit={openEdit} onDelete={(d) => { setDeleteError(null); setToDelete(d); }} />}
           {section === "CELULARES" && (
             <div className="space-y-8">
               <CollaboratorsPhones phones={phones} allPhones={allPhones} onEdit={openEdit} onDelete={askDelete} />
