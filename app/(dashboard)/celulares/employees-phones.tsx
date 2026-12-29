@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Pencil, Smartphone, UserRound } from "lucide-react";
 import { AREA_LABELS } from "@/lib/areas";
 import type { DeviceRow } from "@/lib/phone-devices/types";
+import { applyStatus, StatusFilter, type StatusFilterValue } from "./status-filter";
 
 type Person = { key: string; name: string; subtitle: string; devices: DeviceRow[] };
 
@@ -17,7 +18,9 @@ function initials(name: string) {
  * Visual diferente dos colaboradores (que são tabelas por modelo) de propósito: o grupo é pequeno
  * e o que importa é "quem tem o quê", não conferir IMEI linha a linha.
  */
-export function EmployeesPhones({ devices, onEdit }: { devices: DeviceRow[]; onEdit: (d: DeviceRow) => void }) {
+export function EmployeesPhones({ devices: allDevices, onEdit }: { devices: DeviceRow[]; onEdit: (d: DeviceRow) => void }) {
+  const [status, setStatus] = useState<StatusFilterValue>("TODOS");
+  const devices = useMemo(() => applyStatus(allDevices, status), [allDevices, status]);
   const people = useMemo(() => {
     const map = new Map<string, Person>();
     for (const d of devices) {
@@ -37,6 +40,7 @@ export function EmployeesPhones({ devices, onEdit }: { devices: DeviceRow[]; onE
         <h1 id="funcionarios-titulo" className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Funcionários</h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400">Retaguarda e diretoria — {people.length} {people.length === 1 ? "pessoa" : "pessoas"}.</p>
       </div>
+      <StatusFilter devices={allDevices} value={status} onChange={setStatus} />
       {people.length === 0 ? (
         <p className="rounded-xl border border-dashed border-neutral-200 p-6 text-center text-sm text-neutral-400 dark:border-neutral-800">Nenhum funcionário com celular.</p>
       ) : (
