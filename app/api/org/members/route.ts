@@ -4,7 +4,6 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/require-role";
-import { getCurrentMembership } from "@/lib/current-membership";
 import { runWithTenant } from "@/lib/tenant-context";
 import { logAudit } from "@/lib/audit-log";
 import { getClientIp } from "@/lib/rate-limit";
@@ -37,9 +36,9 @@ export async function GET() {
 export async function POST(req: Request) {
   const access = await requireRole(["OWNER", "MANAGER", "SUPERVISOR", "MEMBER"]);
   if (!access.ok) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
-  // Fora o Dono, só o RH cria usuário — e só com papel Membro (ver validação de role abaixo).
+  // Só o Dono cria usuário. O RH apenas inativa/reativa e corrige dados (ver PATCH em [userId]).
   const asRh = access.role !== "OWNER";
-  if (asRh && (await getCurrentMembership())?.area !== "RECURSOS_HUMANOS") {
+  if (asRh) {
     return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
   }
 
@@ -47,7 +46,7 @@ export async function POST(req: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
-  const { name, email, role, area, password, academyRequired, gmail, gmailPassword, phoneModel, phoneNumber, imei } = body as {
+  const { name, email, role, area, password, academyRequired, gmail, gmailPassword, phoneModel, phoneNumber, imei, deviceIds } = body as {
     name?: string;
     email?: string;
     role?: "OWNER" | "MANAGER" | "SUPERVISOR" | "MEMBER";
@@ -61,6 +60,8 @@ export async function POST(req: Request) {
     /** Se já estiver num aparelho disponível, passa para a pessoa criada (ver lib/phone-devices/line-transfer.ts). */
     phoneNumber?: string;
     imei?: string;
+    /** Aparelhos (celular e/ou tablet) já no estoque e disponíveis — passam direto para a pessoa criada. */
+    deviceIds?: string[];
   };
 
   // Só o Dono cria usuário — não é só "quem pode convidar com qual papel"
@@ -93,6 +94,9 @@ export async function POST(req: Request) {
 
   const normalizedEmail = email.trim().toLowerCase();
 
+  if (deviceIds !== undefined && (!Array.isArray(deviceIds) || deviceIds.length > 5 || deviceIds.some((x) => typeof x !== "string"))) {
+    return NextResponse.json({ error: "Aparelho inválido" }, { status: 400 });
+  }
   for (const v of [gmail, gmailPassword, phoneModel, phoneNumber, imei]) {
     if (v !== undefined && typeof v !== "string") return NextResponse.json({ error: "Dados do celular inválidos" }, { status: 400 });
   }
@@ -130,9 +134,21 @@ export async function POST(req: Request) {
   }
 
   return runWithTenant(access.organizationId, async () => {
+    // Aparelho escolhido da lista de disponíveis: confere ANTES de criar o usuário.
+    const chosenDevices: { id: string; status: DeviceRow["status"]; fillLine?: string }[] = [];
+    for (const id of new Set(deviceIds ?? [])) {
+      const d = await prisma.phoneDevice.findFirst({
+        where: { id, organizationId: access.organizationId },
+        select: { id: true, status: true, holderMemberId: true, holderName: true },
+      });
+      if (!d || effectiveStatus(d) !== "DISPONIVEL") {
+        return NextResponse.json({ error: "Um dos aparelhos não está mais disponível. Atualize a lista e escolha de novo." }, { status: 409 });
+      }
+      chosenDevices.push({ id: d.id, status: d.status });
+    }
     // Também antes de criar qualquer coisa: número em uso barra o cadastro inteiro.
     let linePlan: LinePlan<DeviceRow> | null = null;
-    if (numberValue) {
+    if (numberValue && chosenDevices.length === 0) {
       linePlan = planLine(await listDevices(access.organizationId), numberValue.normalized, phoneModelValue, imeiValue);
       if (linePlan.kind === "BLOCKED") {
         const d = linePlan.device;
@@ -147,16 +163,35 @@ export async function POST(req: Request) {
       }
     }
     // Antes de criar qualquer coisa: IMEI repetido derrubaria o cadastro do celular com o usuário já criado.
-    if (imeiValue) {
+    if (imeiValue && chosenDevices.length === 0) {
       const dup = await prisma.phoneDevice.findFirst({
         where: {
           organizationId: access.organizationId,
           OR: [{ imei1: imeiValue }, { imei2: imeiValue }],
           ...(linePlan?.kind === "ASSIGN" ? { id: { not: linePlan.device.id } } : {}),
         },
-        select: { id: true },
+        select: { id: true, type: true, model: true, status: true, holderMemberId: true, holderName: true, line1: true },
       });
-      if (dup) return NextResponse.json({ error: "Esse IMEI já está cadastrado em outro aparelho" }, { status: 409 });
+      if (dup) {
+        if (dup.type === "CELULAR" && effectiveStatus(dup) === "DISPONIVEL" && linePlan?.kind !== "ASSIGN") {
+          // O aparelho já existe e está livre (ex.: consultor inativado): passa para esta pessoa em vez de recusar.
+          chosenDevices.push({
+            id: dup.id,
+            status: dup.status,
+            // Número digitado que ainda não existe em lugar nenhum entra no aparelho se ele estiver sem linha.
+            ...(linePlan?.kind === "NEW" && numberValue && !dup.line1 ? { fillLine: numberValue.display } : {}),
+          });
+        } else {
+          const holder = dup.holderMemberId
+            ? await prisma.organizationUser.findUnique({ where: { id: dup.holderMemberId }, select: { active: true, user: { select: { name: true } } } })
+            : null;
+          const who = holder ? `${holder.user.name}${holder.active ? "" : " (inativo)"}` : dup.holderName;
+          return NextResponse.json(
+            { error: `Esse IMEI já está cadastrado: ${dup.model}, ${STATUS_LABELS[effectiveStatus(dup)]}${who ? `, com ${who}` : ""}. ${who ? "Libere em Celulares e Tablets antes." : ""}`.trim() },
+            { status: 409 },
+          );
+        }
+      }
     }
     let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
@@ -186,7 +221,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Senha é obrigatória (mínimo 8 caracteres)" }, { status: 400 });
       }
       const hashedPassword = await bcrypt.hash(password, 10);
-      user = await prisma.user.create({ data: { name, email: normalizedEmail, password: hashedPassword } });
+      user = await prisma.user.create({ data: { name, email: normalizedEmail, password: hashedPassword, acceptedTerm: false, acceptedTermAt: null } });
     }
 
     const membershipArea = area ?? "VENDAS";
@@ -218,7 +253,22 @@ export async function POST(req: Request) {
     let warning: string | undefined;
     const isStaffArea = membershipArea === "ADMINISTRATIVO";
     // As condições do `where` repetem a checagem: se o aparelho mudou de mãos nesse meio-tempo, não tira de ninguém.
-    if (linePlan?.kind === "ASSIGN") {
+    if (chosenDevices.length > 0) {
+      for (const cd of chosenDevices) {
+        const { count } = await prisma.phoneDevice.updateMany({
+          where: { id: cd.id, organizationId: access.organizationId, status: cd.status, holderMemberId: null, holderName: null },
+          data: {
+            status: "EM_USO",
+            holderKind: isStaffArea ? "FUNCIONARIO" : "COLABORADOR",
+            ...(isStaffArea ? { context: "Administrativo" } : {}),
+            holderMemberId: membership.id,
+            deliveredAt: null,
+            ...(cd.fillLine ? { line1: cd.fillLine } : {}),
+          },
+        });
+        if (count === 0) warning = "Usuário criado, mas um aparelho escolhido deixou de estar disponível. Confira em Celulares e Tablets.";
+      }
+    } else if (linePlan?.kind === "ASSIGN") {
       const { device, fillImei } = linePlan;
       const { count } = await prisma.phoneDevice.updateMany({
         where: { id: device.id, organizationId: access.organizationId, status: device.status, holderMemberId: null, holderName: null },

@@ -9,6 +9,9 @@ import { Plus, Loader2, KeyRound, Camera, UserX, UserCheck, Trash2, Pencil, Hist
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Modal } from "@/components/modal";
+import { AvailableDevicePicker, fetchAvailablePhones, type PickedDevice } from "./available-device-picker";
+import type { DeviceRow } from "@/lib/phone-devices/types";
+import { SignedTermDialog } from "@/components/terms/signed-term-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DeactivateMemberDialog } from "./deactivate-member-dialog";
 import { MemberDrawer } from "./member-drawer";
@@ -55,7 +58,14 @@ type Member = {
    * TV interna — ver OrganizationUser.showInPodium/showInMonthRanking. */
   showInPodium: boolean;
   showInMonthRanking: boolean;
-  user: { id: string; name: string; email: string; birthDate: Date | string | null };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    birthDate: Date | string | null;
+    acceptedTerm?: boolean;
+    acceptedTermAt?: Date | string | null;
+  };
   team: { id: string; name: string } | null;
   photoUrl: string | null;
   lastActiveAt: Date | string | null;
@@ -93,6 +103,8 @@ const ROLE_LABELS: Record<Member["role"], string> = {
 // esquerda e cobria a coluna vizinha. Hoje o "Editar" é só ícone no desktop
 // (ver a linha abaixo) e a coluna tem 160px.
 const GRID_COLS = "lg:grid-cols-[minmax(0,1fr)_110px_90px_110px_130px_90px_150px_160px]";
+/** Sem a coluna "Meta e ranking" (só o Dono a vê). */
+const GRID_COLS_NO_RANKING = "lg:grid-cols-[minmax(0,1fr)_110px_90px_110px_130px_90px_160px]";
 
 // Espelha ONLINE_THRESHOLD_MS de lib/user-activity.ts — não importa direto
 // de lá porque esse módulo puxa o client do Prisma, que não pode entrar no
@@ -161,6 +173,7 @@ export function MembersTable({
   canToggleActive = false,
   previewName,
   defaultPassword = "",
+  defaultCrmPassword = "",
 }: {
   initialMembers: Member[];
   currentUserId: string;
@@ -170,6 +183,8 @@ export function MembersTable({
   previewName: string;
   /** Senha que já vem preenchida no cadastro (CRM e Gmail); dá para trocar antes de salvar. */
   defaultPassword?: string;
+  /** Senha do CRM pré-preenchida no cadastro (a do Gmail usa defaultPassword). */
+  defaultCrmPassword?: string;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"active" | "inactive">("active");
@@ -185,6 +200,22 @@ export function MembersTable({
   const [phoneModel, setPhoneModel] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [imei, setImei] = useState("");
+  // Aparelho já cadastrado e disponível, escolhido no campo de modelo.
+  const [pickedDevices, setPickedDevices] = useState<PickedDevice[]>([]);
+  const [availablePhones, setAvailablePhones] = useState<DeviceRow[]>([]);
+  const [phonesLoaded, setPhonesLoaded] = useState(false);
+  const loadingPhones = open && !phonesLoaded;
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetchAvailablePhones()
+      .then((l) => alive && setAvailablePhones(l))
+      .catch(() => {})
+      .finally(() => alive && setPhonesLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, [open]);
   const [role, setRole] = useState<Member["role"]>("MEMBER");
   const [area, setNewMemberArea] = useState<Member["area"]>("VENDAS");
   const [newMemberAcademyRequired, setNewMemberAcademyRequired] = useState(true);
@@ -192,7 +223,7 @@ export function MembersTable({
   // gerada pelo sistema (ver POST /api/org/members). O botão "Adicionar
   // usuário" abaixo já é isOwner-only, então este campo só existe pra quem
   // pode preenchê-lo.
-  const [createPassword, setCreatePassword] = useState(defaultPassword);
+  const [createPassword, setCreatePassword] = useState(defaultCrmPassword);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
@@ -226,6 +257,9 @@ export function MembersTable({
   const uploadTargetId = useRef<string | null>(null);
   const [presence, setPresence] = useState<Record<string, string | null>>({});
   const presenceRequestRef = useRef<AbortController | null>(null);
+  // userId → data da assinatura do termo (null = não assinou), atualizado por fetch.
+  const [termViewUserId, setTermViewUserId] = useState<string | null>(null);
+  const [termSigned, setTermSigned] = useState<Record<string, { accepted: boolean; at: string | null }>>({});
 
   // Atualiza os pontinhos de "online" sozinho, sem re-render da página
   // inteira (router.refresh() re-buscaria tudo do servidor à toa).
@@ -246,6 +280,24 @@ export function MembersTable({
     } catch {
       // Abort ao sair da tela, ou rede oscilando: os pontinhos ficam como
       // estão e o próximo ciclo corrige.
+    }
+  }, 20_000);
+
+  // Termo de responsabilidade: quando alguém assina, aparece "Termo assinado"
+  // aqui sem recarregar a página.
+  useVisiblePoll(async () => {
+    try {
+      const res = await fetch("/api/terms/equipment/status");
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!data?.users) return;
+      const next: Record<string, { accepted: boolean; at: string | null }> = {};
+      for (const u of data.users as { userId: string; acceptedTerm: boolean; acceptedTermAt: string | null }[]) {
+        next[u.userId] = { accepted: u.acceptedTerm, at: u.acceptedTermAt };
+      }
+      setTermSigned(next);
+    } catch {
+      // rede oscilando: o próximo ciclo corrige
     }
   }, 20_000);
 
@@ -411,9 +463,10 @@ export function MembersTable({
         password: createPassword,
         gmail: gmail.trim() || undefined,
         gmailPassword: gmail.trim() && gmailPassword ? gmailPassword : undefined,
-        phoneModel: phoneModel.trim() || undefined,
-        phoneNumber: phoneNumber.trim() || undefined,
-        imei: imei.trim() || undefined,
+        deviceIds: pickedDevices.length > 0 ? pickedDevices.map((d) => d.id) : undefined,
+        phoneModel: pickedDevices.length > 0 ? undefined : phoneModel.trim() || undefined,
+        phoneNumber: pickedDevices.length > 0 ? undefined : phoneNumber.trim() || undefined,
+        imei: pickedDevices.length > 0 ? undefined : imei.trim() || undefined,
         academyRequired: role === "MEMBER" && area === "VENDAS" ? newMemberAcademyRequired : undefined,
       }),
     });
@@ -434,10 +487,11 @@ export function MembersTable({
     setPhoneModel("");
     setPhoneNumber("");
     setImei("");
+    setPickedDevices([]);
     setRole("MEMBER");
     setNewMemberArea("VENDAS");
     setNewMemberAcademyRequired(true);
-    setCreatePassword(defaultPassword);
+    setCreatePassword(defaultCrmPassword);
     if (data.warning) window.alert(data.warning);
     router.refresh();
   }
@@ -654,7 +708,7 @@ export function MembersTable({
             diálogo. Reforçado também no servidor (POST /api/org/members é
             OWNER-only), esta checagem aqui é só pra não oferecer um botão
             que ia devolver 403. */}
-        {(isOwner || canToggleActive) && (
+        {isOwner && (
           <div className="flex flex-wrap items-center gap-2">
             {isOwner && (
               <button type="button" onClick={() => setAcademyPreviewOpen(true)} className="btn-secondary">
@@ -717,7 +771,7 @@ export function MembersTable({
         </div>
       ) : (
         <div className="card divide-y divide-neutral-100 overflow-hidden dark:divide-neutral-800">
-          <div className={`hidden gap-4 px-4 py-2.5 text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500 lg:grid lg:items-center ${GRID_COLS}`}>
+          <div className={`hidden gap-4 px-4 py-2.5 text-xs font-medium tracking-wide text-neutral-400 uppercase dark:text-neutral-500 lg:grid lg:items-center ${isOwner ? GRID_COLS : GRID_COLS_NO_RANKING}`}>
             <span>Usuário</span>
             <FilterHeader label="Papel" filterKey="role" active={filters.role !== "ALL"} openFilter={openFilter} onToggle={setOpenFilter}>
               <FilterOption label="Todos" selected={filters.role === "ALL"} onClick={() => updateFilter("role", "ALL")} />
@@ -749,11 +803,11 @@ export function MembersTable({
               <FilterOption label="Com acesso" selected={filters.processes === "YES"} onClick={() => updateFilter("processes", "YES")} />
               <FilterOption label="Sem acesso" selected={filters.processes === "NO"} onClick={() => updateFilter("processes", "NO")} />
             </FilterHeader>
-            <FilterHeader label="Meta e ranking" filterKey="ranking" active={filters.ranking !== "ALL"} openFilter={openFilter} onToggle={setOpenFilter}>
+            {isOwner && <FilterHeader label="Meta e ranking" filterKey="ranking" active={filters.ranking !== "ALL"} openFilter={openFilter} onToggle={setOpenFilter}>
               <FilterOption label="Todos" selected={filters.ranking === "ALL"} onClick={() => updateFilter("ranking", "ALL")} />
               <FilterOption label="Alguma opção ativa" selected={filters.ranking === "ACTIVE"} onClick={() => updateFilter("ranking", "ACTIVE")} />
               <FilterOption label="Tudo desativado" selected={filters.ranking === "INACTIVE"} onClick={() => updateFilter("ranking", "INACTIVE")} />
-            </FilterHeader>
+            </FilterHeader>}
             <span />
           </div>
           {filteredMembers.map((m) => {
@@ -771,7 +825,7 @@ export function MembersTable({
                 if (!canSeeDetails || !e.currentTarget.contains(target) || target.closest("button, a, input, label")) return;
                 abrirDrawer(m);
               }}
-              className={`${canSeeDetails ? "cursor-pointer " : ""}grid grid-cols-1 gap-3 p-4 transition-colors lg:items-center lg:gap-4 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 ${GRID_COLS} ${!m.active ? "opacity-60" : ""}`}
+              className={`${canSeeDetails ? "cursor-pointer " : ""}grid grid-cols-1 gap-3 p-4 transition-colors lg:items-center lg:gap-4 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 ${isOwner ? GRID_COLS : GRID_COLS_NO_RANKING} ${!m.active ? "opacity-60" : ""}`}
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 {isOwner ? (
@@ -836,6 +890,34 @@ export function MembersTable({
                           : "Ainda não acessou"}
                     </p>
                   )}
+                  {(() => {
+                    const t = termSigned[m.user.id] ?? { accepted: !!m.user.acceptedTerm, at: m.user.acceptedTermAt ? String(m.user.acceptedTermAt) : null };
+                    if (t.at) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTermViewUserId(m.user.id);
+                          }}
+                          className="mt-1 block rounded-full focus-visible:outline focus-visible:outline-2"
+                          title={`Assinado em ${new Date(t.at).toLocaleString("pt-BR")} — clique para abrir o termo`}
+                        >
+                          <Badge tone="success" size="sm" dot className="cursor-pointer hover:opacity-80">
+                            Termo assinado
+                          </Badge>
+                        </button>
+                      );
+                    }
+                    if (!t.accepted) {
+                      return (
+                        <Badge tone="warning" size="sm" className="mt-1" dot>
+                          Termo pendente
+                        </Badge>
+                      );
+                    }
+                    return null;
+                  })()}
                   {(m.academyOnboardingStatus === "REQUIRED" || m.academyOnboardingStatus === "STARTED") && (
                     <Badge tone="warning" size="sm" className="mt-1" dot>
                       Academy pendente
@@ -926,8 +1008,8 @@ export function MembersTable({
                 )}
               </div>
 
-              <div className="min-w-0">
-                {isOwner ? (
+              {isOwner && (
+                <div className="min-w-0">
                   <button
                     type="button"
                     onClick={() => setMemberGoalRanking(m)}
@@ -936,10 +1018,8 @@ export function MembersTable({
                   >
                     <GoalRankingSummary member={m} />
                   </button>
-                ) : (
-                  <GoalRankingSummary member={m} />
-                )}
-              </div>
+                </div>
+              )}
 
               {isOwner ? (
                 <div className="flex shrink-0 items-center gap-1 lg:justify-self-end">
@@ -1036,6 +1116,7 @@ export function MembersTable({
         </div>
       )}
 
+      {termViewUserId && <SignedTermDialog userId={termViewUserId} onClose={() => setTermViewUserId(null)} />}
       {memberGoalRanking && (
         <Modal onClose={() => setMemberGoalRanking(null)} maxWidth="max-w-md">
           <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Meta e ranking</h2>
@@ -1146,23 +1227,27 @@ export function MembersTable({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="field-label">Modelo do celular</label>
-                  <input
-                    value={phoneModel}
-                    onChange={(e) => setPhoneModel(e.target.value)}
-                    onBlur={() => setPhoneModel((v) => canonicalModel(v))}
-                    list="phone-models"
-                    placeholder="Escolha ou digite"
-                    className="field-input"
+                  <AvailableDevicePicker
+                    devices={availablePhones}
+                    loading={loadingPhones}
+                    model={phoneModel}
+                    onModelChange={setPhoneModel}
+                    picked={pickedDevices}
+                    onPick={(d) => setPickedDevices((l) => (l.some((x) => x.id === d.id) ? l : [...l, d]))}
+                    onRemove={(id) => setPickedDevices((l) => l.filter((x) => x.id !== id))}
+                    onOpen={() => fetchAvailablePhones().then(setAvailablePhones).catch(() => {})}
                   />
-                  <datalist id="phone-models">
-                    {PHONE_MODELS.map((m) => <option key={m} value={m} />)}
-                  </datalist>
                 </div>
                 <div className="space-y-1">
                   <label className="field-label">IMEI</label>
-                  <input value={imei} onChange={(e) => setImei(e.target.value)} inputMode="numeric" maxLength={20} placeholder="15 números" className="field-input" />
+                  <input value={pickedDevices.length > 0 ? "" : imei} onChange={(e) => setImei(e.target.value)} disabled={pickedDevices.length > 0} inputMode="numeric" maxLength={20} placeholder="15 números" className="field-input disabled:opacity-60" />
                 </div>
               </div>
+              {pickedDevices.length > 0 && (
+                <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                  Os aparelhos escolhidos passam para esta pessoa com os dados que já têm cadastrados (número e IMEI acima são ignorados).
+                </p>
+              )}
             </div>
             {role !== "OWNER" && (
               <div className="space-y-1">

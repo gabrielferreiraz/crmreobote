@@ -24,6 +24,8 @@ export type CurrentMembership = {
   photoKey: string | null;
   /** E-mail atual do usuário, lido do banco (não do JWT) — ver lib/sheets/access.ts. */
   email: string | null;
+  /** Aceitou o Termo de Responsabilidade de celulares/tablets (User.acceptedTerm) — lido do banco, nunca do JWT. */
+  acceptedTerm: boolean;
   /** Nome atual, lido do banco (não do JWT) — ver app/api/painel-nichos-sso/route.ts. */
   name: string | null;
   /** Atalho "Cartão de visita" do menu do usuário (ver components/user-menu.tsx).
@@ -75,6 +77,7 @@ export const getCurrentMembership = cache(async (): Promise<CurrentMembership | 
             image: true,
             email: true,
             name: true,
+            acceptedTerm: true,
             digitalCard: { select: { slug: true, active: true } },
           },
         },
@@ -99,6 +102,7 @@ export const getCurrentMembership = cache(async (): Promise<CurrentMembership | 
     academyShortcutHintSeenAt: membership.academyShortcutHintSeenAt,
     photoKey: membership.user.image,
     email: membership.user.email,
+    acceptedTerm: membership.user.acceptedTerm,
     name: membership.user.name,
     cardShortcut: membership.user.digitalCard,
   };
