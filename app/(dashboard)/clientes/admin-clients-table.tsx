@@ -181,7 +181,7 @@ export function AdminClientsTable({ clients, canExport }: { clients: ClientRow[]
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 xl:flex-row xl:items-end">
+      <div className="filters-bar flex flex-col gap-2 xl:flex-row xl:items-end">
         <div className="relative min-w-0 flex-1 xl:max-w-md">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" strokeWidth={2} />
           <input

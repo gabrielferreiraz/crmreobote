@@ -55,23 +55,24 @@ export function ReportTabs({ active, variant = "owner" }: { active: TabKey; vari
     // lugar dependendo de onde a página anterior estava rolada. Presa no topo
     // do scroll, ela nunca se move, não importa o que muda embaixo dela. Fundo
     // sólido + blur porque, sendo sticky, conteúdo rola por baixo dela.
-    <div className="mb-2 overflow-x-auto pt-1 pb-2">
-      <div className="inline-flex rounded-md border border-neutral-200 bg-neutral-100 p-0.5 dark:border-neutral-800 dark:bg-neutral-800">
+    <nav aria-label="Tipo de relatório" className="scrollbar-none overflow-x-auto">
+      <div className="flex min-w-max gap-1">
         {tabs.map((tab) => (
           <button
             key={tab.key}
             type="button"
             onClick={() => go(tab.key)}
-            className={`rounded px-4 py-2 text-base font-medium transition-colors ${
+            aria-current={active === tab.key ? "page" : undefined}
+            className={`min-h-9 rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${
               active === tab.key
-                ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-900 dark:text-neutral-100"
-                : "text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+                ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                : "text-neutral-500 hover:bg-white/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
             }`}
           >
             {tab.label}
           </button>
         ))}
       </div>
-    </div>
+    </nav>
   );
 }

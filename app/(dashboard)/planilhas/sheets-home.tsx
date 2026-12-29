@@ -107,7 +107,7 @@ export function SheetsHome({ initialSheets, initialArchived }: { initialSheets: 
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="filters-bar flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar planilha" className="field-input w-full pl-8 text-sm" />

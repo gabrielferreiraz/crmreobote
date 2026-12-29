@@ -696,7 +696,7 @@ export function DealsList({
           toolbarRight vem de pipeline-view.tsx (Kanban/Lista + Importar/
           Histórico): pedido explícito pra ficar na MESMA fileira da busca,
           não numa linha própria acima dela. */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+      <div className="filters-bar shrink-0 flex flex-wrap items-center justify-between gap-2">
         {selectedIds.size > 0 ? (
           // Modo seleção substitui busca/filtros inteiros em vez de somar
           // aos dois (era isso que ficava ruim — as duas coisas espremidas

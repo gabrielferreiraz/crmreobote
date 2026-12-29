@@ -94,7 +94,7 @@ export function AppMain({ children, rhOnly = false }: { children: React.ReactNod
       }`}
     >
       <div
-        className={`mx-auto w-full ${isAppShell ? "h-full min-h-0" : "min-h-full"} ${
+        className={`app-page mx-auto w-full ${isAppShell ? "h-full min-h-0" : "min-h-full"} ${
           isFullWidth ? "" : "max-w-[1500px]"
         }`}
       >

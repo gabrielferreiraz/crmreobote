@@ -899,7 +899,7 @@ export function ContactsTable({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="filters-bar flex flex-wrap items-center gap-2">
         <button
           onClick={() => {
             setError(null);
@@ -937,7 +937,7 @@ export function ContactsTable({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="filters-bar flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-64">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400 dark:text-neutral-500"
@@ -1573,13 +1573,14 @@ export function ContactsTable({
                         }`}
                       />
                     </td>
-                    <td className="border-r border-neutral-200 dark:border-neutral-800/60 px-4 py-3 whitespace-nowrap">
+                    <td className="max-w-80 border-r border-neutral-200 dark:border-neutral-800/60 px-4 py-3">
                       <Link
                         href={`/clientes/${c.id}`}
-                        className="flex items-center gap-2.5 font-semibold text-neutral-900 dark:text-neutral-100 hover:text-brand transition-colors whitespace-nowrap"
+                        className="flex max-w-72 items-center gap-2.5 font-semibold text-neutral-900 dark:text-neutral-100 hover:text-brand transition-colors"
+                        title={c.name}
                       >
                         <Avatar name={c.name} size="xs" className="ring-1 ring-neutral-200 dark:ring-neutral-700 shrink-0" />
-                        <span className="whitespace-nowrap">{c.name}</span>
+                        <span className="min-w-0 truncate">{c.name}</span>
                       </Link>
                     </td>
                     <td className="border-r border-neutral-200 dark:border-neutral-800/60 px-4 py-3 font-mono text-xs text-neutral-700 dark:text-neutral-300 whitespace-nowrap">

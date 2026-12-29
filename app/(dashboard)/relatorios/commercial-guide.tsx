@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChartNoAxesCombined, GitBranch, LayoutDashboard, MessageCircle, UsersRound } from "lucide-react";
 
@@ -22,6 +22,18 @@ export function CommercialGuide({ children, showWhatsapp }: { children: ReactNod
   const topics = showWhatsapp ? TOPICS : TOPICS.filter((topic) => topic.id !== "whatsapp");
   const requested = searchParams.get("topic");
   const active = topics.find((topic) => topic.id === requested)?.id ?? "resumo";
+
+  // O fundo do sistema é um degradê: a barra só ganha cor quando está presa no
+  // topo (o marcador logo acima dela saiu da tela).
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(([entry]) => setStuck(!entry.isIntersecting && entry.boundingClientRect.top < window.innerHeight / 2));
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   function select(topic: Topic) {
     if (topic === active) return;
@@ -48,7 +60,14 @@ export function CommercialGuide({ children, showWhatsapp }: { children: ReactNod
   return (
     <TopicContext.Provider value={active}>
       <div className="min-w-0">
-        <div className="scrollbar-none overflow-x-auto border-b border-neutral-200 dark:border-neutral-800">
+        {/* Presa no topo: dá pra trocar de assunto sem voltar lá em cima. O
+            deslocamento negativo compensa o respiro do <main>. */}
+        <div ref={sentinelRef} aria-hidden="true" className="h-px" />
+        <div
+          className={`scrollbar-none sticky -top-4 z-20 overflow-x-auto border-b border-neutral-200 transition-[background-color,box-shadow] lg:-top-8 dark:border-neutral-800 ${
+            stuck ? "bg-white/95 shadow-sm backdrop-blur-md dark:bg-neutral-950/95" : ""
+          }`}
+        >
           <div role="tablist" aria-label="Assuntos do relatório comercial" className="flex min-w-max gap-1">
             {topics.map((topic, index) => {
               const Icon = topic.icon;

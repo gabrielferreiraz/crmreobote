@@ -1372,6 +1372,29 @@ input[type="radio"] {
     @apply text-left text-xs text-red-600 dark:text-red-400;
   }
 
+  /* Barra de filtros/ações das telas (Relatórios, Clientes, Pipeline, Tabelas,
+     Planilhas): sem contorno, fundo suave e a mesma altura. O :not() deixa de
+     fora os campos dentro dos menus que abrem a partir da barra. */
+  .filters-bar :is(button.field-input, input.field-input, select.field-input):not([class*="surface-"] *) {
+    @apply min-h-10 border-transparent bg-white shadow-sm hover:border-transparent dark:border-transparent dark:bg-neutral-900 dark:shadow-none dark:hover:border-transparent;
+  }
+  .filters-bar :is(button.field-input, input.field-input, select.field-input):not([class*="surface-"] *):hover {
+    @apply bg-neutral-50 dark:bg-neutral-800;
+  }
+  .filters-bar :is(button.field-input, input.field-input, select.field-input):not([class*="surface-"] *):focus-visible {
+    @apply border-brand dark:border-brand;
+  }
+  .filters-bar .btn-secondary:not([class*="surface-"] *) {
+    @apply min-h-10 border-transparent shadow-sm dark:border-transparent dark:shadow-none;
+  }
+
+  /* Entrada suave ao abrir uma tela. Roda só quando o conteúdo é montado, e
+     sem "forwards": depois de terminar não sobra transform nenhum (que
+     prenderia os modais e menus fixos). */
+  .app-page > * {
+    animation: page-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
   .field-select {
     @apply appearance-none bg-[right_0.6rem_center] bg-no-repeat pr-8;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -2756,4 +2779,11 @@ html.kanban-vt-prev::view-transition-new(kanban-deal-area) {
 @media (prefers-reduced-motion: reduce) {
   .kanban-fallback-enter, .deal-panel-swap { animation: none; }
   .deal-panel-progress { animation-duration: 2.4s; }
+}
+
+@keyframes page-in {
+  from { opacity: 0; translate: 0 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-page > * { animation: none; }
 }

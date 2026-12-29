@@ -601,57 +601,37 @@ export default async function RelatoriosPage({
         {isOwner && <ReportTabs active="comercial" />}
         {isManagerRole && !orgWideAdmin && <ReportTabs variant="manager" active="comercial" />}
         {orgWideAdmin && <ReportTabs variant="administrativo" active="comercial" />}
-        {/* Título em cima e a barra de filtros embaixo, em largura inteira: com
-            funil + equipe + tags + período + comparação, os filtros não cabem
-            mais ao lado do título (era o que fazia a fileira pular de lado
-            conforme se escolhia filtro). Agrupados por assunto — "Período" e
-            "Filtrar por" — em vez de uma fileira só de caixas iguais. */}
+        {/* Título (com o mês) e a exportação na mesma linha; embaixo, uma única
+            fileira de filtros em largura inteira. Cada filtro já diz o que é,
+            por isso não há rótulos por cima. */}
         <div className="flex flex-col gap-4">
-          {!isPersonalView && (
-            <div className="min-w-0">
-              {/* Nome do mês em destaque ao lado do título quando o período
-                  selecionado bate com um mês civil inteiro (ver
-                  selectedMonthLabel em lib/reports/commercial-data.ts) —
-                  pedido explícito: o botão do filtro ("Há 2 meses") sozinho
-                  não diz QUAL mês é. flex-wrap: no celular (título grande +
-                  selo já não cabem lado a lado) o selo desce pra própria
-                  linha em vez de espremer o título. */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 sm:text-3xl dark:text-neutral-100">
-                  Resultados comerciais
-                </h1>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            {isPersonalView ? (
+              // Sem título: o PersonalHero ocupa o topo.
+              <p className="min-w-0 text-sm font-semibold text-neutral-500 dark:text-neutral-400">Relatórios</p>
+            ) : (
+              <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-2xl font-semibold tracking-tight text-neutral-900 sm:text-3xl dark:text-neutral-100">
+                Resultados comerciais
+                {/* Só aparece quando o período é um mês civil inteiro: o botão
+                    do filtro ("Há 2 meses") não diz QUAL mês é. */}
                 {selectedMonthLabel && (
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-semibold text-brand sm:px-3 sm:py-1 sm:text-sm dark:bg-brand/20">
-                    {selectedMonthLabel}
-                  </span>
+                  <span className="text-lg font-medium tracking-normal text-neutral-500 sm:text-xl dark:text-neutral-400">{selectedMonthLabel}</span>
                 )}
-              </div>
-            </div>
-          )}
-          {isPersonalView && (
-            // Filtros compactos (sem o bloco de título) — o PersonalHero ocupa o topo
-            <p className="min-w-0 text-[11px] font-semibold tracking-[0.14em] text-neutral-400 uppercase dark:text-neutral-500">
-              Relatórios
-            </p>
-          )}
-          <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end lg:gap-x-8 lg:gap-y-3">
+              </h1>
+            )}
+            <ExportButton endpoint="/api/reports/export/comercial" />
+          </div>
+          <div className="filters-bar grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <FiltersUrlRestore />
-            <FilterGroup label="Período">
-              <DateRangeFilter defaultMode="this-month" />
-              <ComparePeriodFilter />
-            </FilterGroup>
-            <FilterGroup label="Filtrar por">
-              <PipelineFilter pipelines={pipelines.map((p) => ({ id: p.id, name: p.name }))} />
-              {!isMember && (
-                <TeamOwnerFilter teams={teamFilterOptions} members={memberFilterOptions} currentUserId={userId} multiple />
-              )}
-              {!isMember && <SituacaoFilter />}
-              <TagsFilter />
-              <ClearReportFilters />
-            </FilterGroup>
-            <div className="flex justify-end lg:ml-auto">
-              <ExportButton endpoint="/api/reports/export/comercial" />
-            </div>
+            <DateRangeFilter defaultMode="this-month" />
+            <ComparePeriodFilter />
+            <PipelineFilter pipelines={pipelines.map((p) => ({ id: p.id, name: p.name }))} />
+            {!isMember && (
+              <TeamOwnerFilter teams={teamFilterOptions} members={memberFilterOptions} currentUserId={userId} multiple />
+            )}
+            {!isMember && <SituacaoFilter />}
+            <TagsFilter />
+            <ClearReportFilters />
           </div>
         </div>
 
@@ -1428,17 +1408,3 @@ function ConversionBadge({ rate }: { rate: number }) {
   );
 }
 
-/**
- * Um bloco da barra de filtros: rótulo pequeno em cima e os controles
- * embaixo. Celular: grade de 2 colunas (cada controle preenche a célula —
- * ver as classes `w-full sm:w-…` de cada filtro); a partir de sm, fileira
- * que quebra de linha, cada controle com a própria largura.
- */
-function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-400 uppercase dark:text-neutral-500">{label}</p>
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">{children}</div>
-    </div>
-  );
-}

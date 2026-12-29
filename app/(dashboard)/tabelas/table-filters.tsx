@@ -30,7 +30,7 @@ export function TableFilters({
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+    <div className="filters-bar flex flex-wrap items-center gap-x-5 gap-y-3">
       <div className="relative min-w-0 flex-1 basis-full sm:basis-64">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden="true" />
         <input

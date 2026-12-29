@@ -1305,7 +1305,7 @@ export function KanbanBoard({
           quando a tela aperta. toolbarRight vem de pipeline-view.tsx
           (Kanban/Lista + Importar/Histórico): pedido explícito pra ficar na
           MESMA fileira da busca, não numa linha própria acima dela. */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+      <div className="filters-bar flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <Search
