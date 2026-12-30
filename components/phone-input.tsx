@@ -30,6 +30,7 @@ export function PhoneInput({
   inputClassName,
   hideLabel = false,
   containerClassName,
+  readOnly,
 }: {
   label: string;
   value: string;
@@ -40,6 +41,7 @@ export function PhoneInput({
   inputClassName?: string;
   hideLabel?: boolean;
   containerClassName?: string;
+  readOnly?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const nextCaretRef = useRef<number | null>(null);
@@ -78,10 +80,11 @@ export function PhoneInput({
         autoFocus={autoFocus}
         value={maskedValue}
         onChange={handleChange}
+        readOnly={readOnly}
         maxLength={maxLength}
         placeholder="+55 (00) 00000-0000"
         aria-invalid={!!error}
-        className={`field-input ${inputClassName ?? ""}`}
+        className={`field-input ${readOnly ? "read-only:opacity-70" : ""} ${inputClassName ?? ""}`}
       />
       {error && <p className="text-xs text-red-500">{error}</p>}
     </div>

@@ -14,6 +14,7 @@ import { listDevices } from "@/lib/phone-devices/server";
 import { planLine, type LinePlan } from "@/lib/phone-devices/line-transfer";
 import { effectiveStatus, STATUS_LABELS, type DeviceRow } from "@/lib/phone-devices/types";
 import { encryptCredential } from "@/lib/security/credential-crypto";
+import { remindMissingPhoneNumber } from "@/lib/phone-devices/missing-number-reminder";
 import { enqueueWebhookEvent, buildMemberWebhookPayload } from "@/lib/webhooks/enqueue";
 
 export const dynamic = "force-dynamic";
@@ -313,6 +314,14 @@ export async function POST(req: Request) {
         data: { organizationId: access.organizationId, memberId: membership.id, system: "Gmail", username: gmailValue, passwordEnc: gmailPasswordEnc },
       });
     }
+
+    // Sem número de celular para a pessoa: lembrete (tarefa + push) para cadastrar depois.
+    await remindMissingPhoneNumber({
+      organizationId: access.organizationId,
+      memberId: membership.id,
+      memberName: membership.user.name,
+      notifyUserId: access.userId,
+    });
 
     await logAudit({
       organizationId: access.organizationId,

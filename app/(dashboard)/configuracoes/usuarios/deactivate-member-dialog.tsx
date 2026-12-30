@@ -5,7 +5,7 @@ import { Loader2, Smartphone, Tablet } from "lucide-react";
 import { Modal } from "@/components/modal";
 import type { DeviceRow } from "@/lib/phone-devices/types";
 
-type Held = Pick<DeviceRow, "id" | "type" | "model" | "imei1" | "imei2">;
+type Held = Pick<DeviceRow, "id" | "type" | "model" | "imei1" | "imei2" | "notes">;
 
 /**
  * Confirmação de "Desativar usuário". Se a pessoa estiver com celular ou tablet,
@@ -26,6 +26,7 @@ export function DeactivateMemberDialog({
 }) {
   const [held, setHeld] = useState<Held[] | null>(null); // null = carregando
   const [returned, setReturned] = useState<"YES" | "NO" | null>(null);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +66,23 @@ export function DeactivateMemberDialog({
         }
       }
     }
+    // Observação opcional (ex.: aparelho emprestado a alguém): vai para as Observações de cada aparelho que continua no nome dele.
+    const obs = note.trim();
+    if (returned === "NO" && obs) {
+      for (const d of held) {
+        const notes = [d.notes?.trim(), `Ao inativar: ${obs}`].filter(Boolean).join("\n");
+        const res = await fetch(`/api/phone-devices/${d.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes }),
+        });
+        if (!res.ok) {
+          setBusy(false);
+          setError(`Não foi possível salvar a observação do aparelho ${d.model}. Nada foi desativado.`);
+          return;
+        }
+      }
+    }
     await onConfirm();
     setBusy(false);
   }
@@ -98,6 +116,20 @@ export function DeactivateMemberDialog({
               <input type="radio" name="returned" checked={returned === "NO"} onChange={() => setReturned("NO")} /> Não devolveu
             </label>
           </div>
+          {returned === "NO" && (
+            <div className="space-y-1">
+              <label htmlFor="deactivate-note" className="field-label">Observação <span className="font-normal text-neutral-400">(opcional)</span></label>
+              <textarea
+                id="deactivate-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={300}
+                rows={2}
+                placeholder="Ex.: aparelho emprestado para fulano"
+                className="field-input resize-none"
+              />
+            </div>
+          )}
           <p className="text-xs text-neutral-400">
             {returned === "YES"
               ? "Os aparelhos ficam sem responsável e Disponíveis."
