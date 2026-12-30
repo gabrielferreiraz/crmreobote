@@ -1219,7 +1219,7 @@ export function MembersTable({
                 <PasswordInput value={gmailPassword} onChange={setGmailPassword} />
               </div>
               <div className="space-y-1">
-                <PhoneInput label="Número do celular" value={phoneNumber} onChange={setPhoneNumber} />
+                <PhoneInput label="Número do celular" value={phoneNumber} onChange={setPhoneNumber} readOnly={pickedDevices.length > 0} />
                 <p className="text-xs text-neutral-400 dark:text-neutral-500">
                   Se o número já existir e estiver disponível, passa para esta pessoa.
                 </p>
@@ -1236,10 +1236,12 @@ export function MembersTable({
                     onPick={(d) => {
                       setPickedDevices([d]);
                       setImei(d.imei ?? "");
+                      setPhoneNumber(d.line ?? "");
                     }}
                     onClear={() => {
                       setPickedDevices([]);
                       setImei("");
+                      setPhoneNumber("");
                     }}
                     onOpen={() => fetchAvailablePhones().then(setAvailablePhones).catch(() => {})}
                   />

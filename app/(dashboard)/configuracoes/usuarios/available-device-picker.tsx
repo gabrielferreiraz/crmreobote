@@ -93,11 +93,12 @@ export function AvailableDevicePicker({
                 onModelChange(d.model);
                 setOpen(false);
               }}
-              className="flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
-              <span className="font-medium text-neutral-900 dark:text-neutral-100">{d.type === "TABLET" ? "Tablet · " : ""}{d.model}</span>
-              <span className="truncate text-xs text-neutral-500">
-                {[lastDigits(d.imei1 ?? d.imei2 ?? d.serial) && `Final ${lastDigits(d.imei1 ?? d.imei2 ?? d.serial)}`, d.line1].filter(Boolean).join(" · ") || "sem identificação"}
+              <span className="block font-medium text-neutral-900 dark:text-neutral-100">{d.type === "TABLET" ? "Tablet · " : ""}{d.model}</span>
+              <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-neutral-500 dark:text-neutral-400">
+                <span>Número: <span className={d.line1 ? "font-medium text-neutral-700 dark:text-neutral-200" : "italic"}>{d.line1 ?? "sem número"}</span></span>
+                {lastDigits(d.imei1 ?? d.imei2 ?? d.serial) && <span>Final {lastDigits(d.imei1 ?? d.imei2 ?? d.serial)}</span>}
               </span>
             </button>
           ))}
