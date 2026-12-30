@@ -20,7 +20,7 @@ const KEY_NAME = "Preparo de celulares";
 export async function POST(req: Request) {
   const access = await requireApiKey(req);
   if (!access.ok) return apiError("Chave de API inválida ou revogada", 401);
-  if (access.apiKeyName !== KEY_NAME) return apiError(`Use uma chave chamada "${KEY_NAME}"`, 403);
+  if (access.apiKeyName.trim().toLowerCase() !== KEY_NAME.toLowerCase()) return apiError(`Use uma chave chamada "${KEY_NAME}"`, 403);
 
   const rateLimited = rateLimitOrResponse(`apikey:${access.apiKeyId}:devices`, 30, 60_000);
   if (rateLimited) return rateLimited;
