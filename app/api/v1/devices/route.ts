@@ -13,17 +13,83 @@ export const dynamic = "force-dynamic";
  */
 const KEY_NAME = "Preparo de celulares";
 
+/** Só a chave do preparo passa, com limite de chamadas. Devolve o acesso ou a resposta de erro. */
+async function authorize(req: Request, action: string, limit: number) {
+  const access = await requireApiKey(req);
+  if (!access.ok) return apiError("Chave de API inválida ou revogada", 401);
+  if (access.apiKeyName.trim().toLowerCase() !== KEY_NAME.toLowerCase()) return apiError(`Use uma chave chamada "${KEY_NAME}"`, 403);
+  return rateLimitOrResponse(`apikey:${access.apiKeyId}:${action}`, limit, 60_000) ?? access;
+}
+
+function activeMember(organizationId: string, email: string) {
+  return prisma.organizationUser.findFirst({
+    where: { organizationId, active: true, user: { email: { equals: email, mode: "insensitive" } } },
+    select: { id: true },
+  });
+}
+
+/**
+ * Ficha do consultor (?email=) para o preparo do celular: Gmail a usar e dados
+ * de referência. Das contas sai só o usuário, nunca a senha.
+ */
+export async function GET(req: Request) {
+  const access = await authorize(req, "consultant", 60);
+  if (access instanceof Response) return access;
+
+  const email = (new URL(req.url).searchParams.get("email") ?? "").trim().slice(0, 100);
+  if (!email) return apiError("Informe email", 400);
+
+  return runWithTenant(access.organizationId, async () => {
+    const { organizationId } = access;
+    const found = await activeMember(organizationId, email);
+    if (!found) return apiError("Consultor ativo não encontrado", 404);
+    const member = await prisma.organizationUser.findFirstOrThrow({
+      where: { id: found.id, organizationId },
+      select: {
+        role: true,
+        area: true,
+        team: { select: { name: true } },
+        credentials: { select: { system: true, username: true }, orderBy: { system: "asc" } },
+        heldPhoneDevices: {
+          where: { organizationId },
+          select: { type: true, model: true, serial: true, imei1: true, line1: true, line2: true },
+        },
+        user: {
+          select: {
+            birthDate: true,
+            acceptedTerm: true,
+            digitalCard: { select: { organizationId: true, jobTitle: true, phone: true, whatsapp: true } },
+            whatsappInstances: { where: { organizationId, kind: "PERSONAL" }, select: { phoneNumber: true } },
+          },
+        },
+      },
+    });
+    const card = member.user.digitalCard?.organizationId === organizationId ? member.user.digitalCard : null;
+
+    return apiSuccess({
+      gmail: member.credentials.find((c) => c.system === "Gmail")?.username ?? null,
+      birthDate: member.user.birthDate?.toISOString().slice(0, 10) ?? null,
+      role: member.role,
+      area: member.area,
+      team: member.team?.name ?? null,
+      jobTitle: card?.jobTitle ?? null,
+      phone: card?.phone ?? null,
+      whatsapp: card?.whatsapp ?? null,
+      crmWhatsapp: member.user.whatsappInstances.map((i) => i.phoneNumber).find(Boolean) ?? null,
+      acceptedTerm: member.user.acceptedTerm,
+      accounts: member.credentials,
+      devices: member.heldPhoneDevices,
+    });
+  });
+}
+
 /**
  * Registra a entrega de um celular preparado pelo Reobote Device Manager.
  * Corpo: { email, model, serial }. Repetir a chamada não duplica o aparelho.
  */
 export async function POST(req: Request) {
-  const access = await requireApiKey(req);
-  if (!access.ok) return apiError("Chave de API inválida ou revogada", 401);
-  if (access.apiKeyName.trim().toLowerCase() !== KEY_NAME.toLowerCase()) return apiError(`Use uma chave chamada "${KEY_NAME}"`, 403);
-
-  const rateLimited = rateLimitOrResponse(`apikey:${access.apiKeyId}:devices`, 30, 60_000);
-  if (rateLimited) return rateLimited;
+  const access = await authorize(req, "devices", 30);
+  if (access instanceof Response) return access;
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const field = (name: string) => {
@@ -37,10 +103,7 @@ export async function POST(req: Request) {
 
   return runWithTenant(access.organizationId, async () => {
     const organizationId = access.organizationId;
-    const holder = await prisma.organizationUser.findFirst({
-      where: { organizationId, active: true, user: { email: { equals: email, mode: "insensitive" } } },
-      select: { id: true },
-    });
+    const holder = await activeMember(organizationId, email);
     if (!holder) return apiError("Consultor ativo não encontrado", 404);
 
     const bySerial = await prisma.phoneDevice.findMany({ where: { organizationId, serial }, take: 2 });
